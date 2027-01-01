@@ -18,9 +18,26 @@ struct Gains {
   float kG;
 };
 
+struct PidConfig {
+  Gains gains;
+  float outputMinimum;
+  float outputMaximum;
+  float integralZone;
+  float integralLimit;
+  float positionTolerance;
+  float velocityTolerance;
+  float continuousMinimum;
+  float continuousMaximum;
+  bool continuous;
+
+  PidConfig();
+  explicit PidConfig(const Gains& gains);
+};
+
 class PIDController {
  public:
   explicit PIDController(const Gains& gains);
+  explicit PIDController(const PidConfig& configuration);
 
   void reset();
   Status setGains(const Gains& gains);
@@ -40,6 +57,8 @@ class PIDController {
   float velocityError() const;
 
  private:
+   bool validConfiguration() const;
+
   Gains gains_;
   float outputMinimum_;
   float outputMaximum_;

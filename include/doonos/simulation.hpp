@@ -1,5 +1,6 @@
 #pragma once
 
+#include "doonos/config.hpp"
 #include "doonos/motor.hpp"
 #include "doonos/sensors.hpp"
 #include "doonos/status.hpp"
@@ -45,7 +46,7 @@ struct DiagnosticEntry {
 };
 
 struct DiagnosticReport {
-  static const uint8_t kCapacity = 16;
+  static const uint8_t kCapacity = config::kDiagnosticCapacity;
 
   DiagnosticEntry entries[kCapacity];
   uint8_t count;
@@ -56,11 +57,11 @@ struct DiagnosticReport {
 
 class Simulation {
  public:
-  static const uint8_t kMaxMotorPorts = 21;
-  static const uint8_t kMaxSmartPorts = 21;
-  static const uint8_t kMaxThreeWirePorts = 8;
-  static const uint8_t kPropertySlots = 16;
-  static const uint8_t kVisionSlots = 8;
+  static const uint8_t kMaxMotorPorts = config::kMotorPortCount;
+  static const uint8_t kMaxSmartPorts = config::kSmartPortCount;
+  static const uint8_t kMaxThreeWirePorts = config::kThreeWirePortCount;
+  static const uint8_t kPropertySlots = config::kSensorPropertySlots;
+  static const uint8_t kVisionSlots = config::kVisionSlots;
 
   Simulation();
 

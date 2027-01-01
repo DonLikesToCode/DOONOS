@@ -1,26 +1,14 @@
 #include "doonos/pid.hpp"
 
+#include "doonos/detail/helpers.hpp"
+
 namespace doonos {
 namespace control {
 namespace {
 
-bool finite(float value) {
-  return __builtin_isfinite(value);
-}
-
-float absolute(float value) {
-  return __builtin_fabsf(value);
-}
-
-float clamp(float value, float minimum, float maximum) {
-  if (value < minimum) {
-    return minimum;
-  }
-  if (value > maximum) {
-    return maximum;
-  }
-  return value;
-}
+using detail::absolute;
+using detail::clamp;
+using detail::isFinite;
 
 float sign(float value) {
   if (value > 0.0f) {
@@ -32,33 +20,47 @@ float sign(float value) {
   return 0.0f;
 }
 
-bool validRange(float minimum, float maximum) {
-  return finite(minimum) && finite(maximum) && minimum < maximum;
-}
-
 bool validGains(const Gains& gains) {
-  return finite(gains.kP) && finite(gains.kI) && finite(gains.kD) &&
-         finite(gains.kF) && finite(gains.kS) && finite(gains.kV) &&
-         finite(gains.kA) && finite(gains.kG);
+  return isFinite(gains.kP) && isFinite(gains.kI) && isFinite(gains.kD) &&
+         isFinite(gains.kF) && isFinite(gains.kS) && isFinite(gains.kV) &&
+         isFinite(gains.kA) && isFinite(gains.kG);
 }
 
 }
+
+PidConfig::PidConfig()
+    : PidConfig(Gains{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}) {}
+
+PidConfig::PidConfig(const Gains& configuredGains)
+    : gains(configuredGains),
+      outputMinimum(-1.0e30f),
+      outputMaximum(1.0e30f),
+      integralZone(0.0f),
+      integralLimit(1.0e30f),
+      positionTolerance(0.0f),
+      velocityTolerance(1.0e30f),
+      continuousMinimum(0.0f),
+      continuousMaximum(0.0f),
+      continuous(false) {}
 
 PIDController::PIDController(const Gains& gains)
-    : gains_(gains),
-      outputMinimum_(-1.0e30f),
-      outputMaximum_(1.0e30f),
-      integralZone_(0.0f),
-      integralLimit_(1.0e30f),
-      positionTolerance_(0.0f),
-      velocityTolerance_(1.0e30f),
-      continuousMinimum_(0.0f),
-      continuousMaximum_(0.0f),
+    : PIDController(PidConfig(gains)) {}
+
+PIDController::PIDController(const PidConfig& configuration)
+    : gains_(configuration.gains),
+      outputMinimum_(configuration.outputMinimum),
+      outputMaximum_(configuration.outputMaximum),
+      integralZone_(configuration.integralZone),
+      integralLimit_(configuration.integralLimit),
+      positionTolerance_(configuration.positionTolerance),
+      velocityTolerance_(configuration.velocityTolerance),
+      continuousMinimum_(configuration.continuousMinimum),
+      continuousMaximum_(configuration.continuousMaximum),
       integral_(0.0f),
       previousError_(0.0f),
       positionError_(0.0f),
       velocityError_(0.0f),
-      continuous_(false),
+      continuous_(configuration.continuous),
       initialized_(false) {}
 
 void PIDController::reset() {
@@ -81,8 +83,19 @@ const Gains& PIDController::gains() const {
   return gains_;
 }
 
+bool PIDController::validConfiguration() const {
+  return validGains(gains_) &&
+         detail::validRange(outputMinimum_, outputMaximum_) &&
+         isFinite(integralZone_) && integralZone_ >= 0.0f &&
+         isFinite(integralLimit_) && integralLimit_ >= 0.0f &&
+         isFinite(positionTolerance_) && positionTolerance_ >= 0.0f &&
+         isFinite(velocityTolerance_) && velocityTolerance_ >= 0.0f &&
+         (!continuous_ ||
+          detail::validRange(continuousMinimum_, continuousMaximum_));
+}
+
 Status PIDController::setOutputRange(float minimum, float maximum) {
-  if (!validRange(minimum, maximum)) {
+  if (!detail::validRange(minimum, maximum)) {
     return Status::invalid_argument;
   }
   outputMinimum_ = minimum;
@@ -91,7 +104,7 @@ Status PIDController::setOutputRange(float minimum, float maximum) {
 }
 
 Status PIDController::setIntegralZone(float zone) {
-  if (!finite(zone) || zone < 0.0f) {
+  if (!isFinite(zone) || zone < 0.0f) {
     return Status::invalid_argument;
   }
   integralZone_ = zone;
@@ -99,7 +112,7 @@ Status PIDController::setIntegralZone(float zone) {
 }
 
 Status PIDController::setIntegralLimit(float limit) {
-  if (!finite(limit) || limit < 0.0f) {
+  if (!isFinite(limit) || limit < 0.0f) {
     return Status::invalid_argument;
   }
   integralLimit_ = limit;
@@ -108,7 +121,7 @@ Status PIDController::setIntegralLimit(float limit) {
 }
 
 Status PIDController::setTolerance(float position, float velocity) {
-  if (!finite(position) || !finite(velocity) || position < 0.0f ||
+  if (!isFinite(position) || !isFinite(velocity) || position < 0.0f ||
       velocity < 0.0f) {
     return Status::invalid_argument;
   }
@@ -118,7 +131,7 @@ Status PIDController::setTolerance(float position, float velocity) {
 }
 
 Status PIDController::setContinuousInput(float minimum, float maximum) {
-  if (!validRange(minimum, maximum)) {
+  if (!detail::validRange(minimum, maximum)) {
     return Status::invalid_argument;
   }
   continuousMinimum_ = minimum;
@@ -135,27 +148,21 @@ Status PIDController::calculate(float setpoint, float measurement, float dt,
                                 float setpointVelocity,
                                 float setpointAcceleration, float gravity,
                                 float* output) {
-  if (output == 0 || !finite(setpoint) || !finite(measurement) ||
-      !finite(dt) || dt <= 0.0f || !finite(setpointVelocity) ||
-      !finite(setpointAcceleration) || !finite(gravity) ||
-      !validGains(gains_)) {
+  if (output == 0 || !isFinite(setpoint) || !isFinite(measurement) ||
+      !isFinite(dt) || dt <= 0.0f || !isFinite(setpointVelocity) ||
+      !isFinite(setpointAcceleration) || !isFinite(gravity) ||
+      !validConfiguration()) {
     return Status::invalid_argument;
   }
 
   float error = setpoint - measurement;
   if (continuous_) {
     const float range = continuousMaximum_ - continuousMinimum_;
-    const float halfRange = range * 0.5f;
-    while (error > halfRange) {
-      error -= range;
-    }
-    while (error < -halfRange) {
-      error += range;
-    }
+    error = detail::wrapAngle(error, 0.0f, range);
   }
 
   const float derivative = initialized_ ? (error - previousError_) / dt : 0.0f;
-  if (!finite(error) || !finite(derivative)) {
+  if (!isFinite(error) || !isFinite(derivative)) {
     return Status::invalid_argument;
   }
 
@@ -178,7 +185,7 @@ Status PIDController::calculate(float setpoint, float measurement, float dt,
       gains_.kA * setpointAcceleration + gains_.kG * gravity;
   const float calculated = gains_.kP * error + gains_.kI * nextIntegral +
                            gains_.kD * derivative + feedforward;
-  if (!finite(nextIntegral) || !finite(calculated)) {
+  if (!isFinite(nextIntegral) || !isFinite(calculated)) {
     return Status::invalid_argument;
   }
 
@@ -208,7 +215,7 @@ SlewRateLimiter::SlewRateLimiter(float rateLimit, float initialValue)
     : rateLimit_(rateLimit), value_(initialValue) {}
 
 Status SlewRateLimiter::setRateLimit(float rateLimit) {
-  if (!finite(rateLimit) || rateLimit <= 0.0f) {
+  if (!isFinite(rateLimit) || rateLimit <= 0.0f) {
     return Status::invalid_argument;
   }
   rateLimit_ = rateLimit;
@@ -220,8 +227,8 @@ void SlewRateLimiter::reset(float value) {
 }
 
 Status SlewRateLimiter::calculate(float input, float dt, float* output) {
-  if (output == 0 || !finite(input) || !finite(dt) || dt <= 0.0f ||
-      !finite(rateLimit_) || rateLimit_ <= 0.0f) {
+  if (output == 0 || !isFinite(input) || !isFinite(dt) || dt <= 0.0f ||
+      !isFinite(rateLimit_) || rateLimit_ <= 0.0f) {
     return Status::invalid_argument;
   }
 
@@ -242,7 +249,8 @@ Debouncer::Debouncer(float debounceSeconds, bool initialValue)
       candidate_(initialValue) {}
 
 Status Debouncer::calculate(bool input, float dt, bool* output) {
-  if (output == 0 || !finite(dt) || dt < 0.0f || !finite(debounceSeconds_) ||
+  if (output == 0 || !isFinite(dt) || dt < 0.0f ||
+      !isFinite(debounceSeconds_) ||
       debounceSeconds_ < 0.0f) {
     return Status::invalid_argument;
   }

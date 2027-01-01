@@ -2,45 +2,47 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: 'DOONOS',
-  description: 'C++ platform research and implementation for VEX V5',
+  description: 'C++ robot APIs, control systems, and runtime tools',
   base: '/DOONOS/',
   cleanUrls: true,
   appearance: true,
   themeConfig: {
     nav: [
-      { text: 'Getting started', link: '/getting-started' },
-      { text: 'Architecture', link: '/architecture' },
-      { text: 'Comparisons', link: '/comparisons' },
-      { text: 'Deployment', link: '/DEPLOYMENT' }
+      { text: 'Guide', link: '/getting-started' },
+      { text: 'API reference', link: '/api/' }
     ],
     sidebar: [
       {
-        text: 'Documentation',
+        text: 'Guide',
         items: [
           { text: 'Overview', link: '/' },
           { text: 'Getting started', link: '/getting-started' },
-          { text: 'Architecture', link: '/architecture' },
-          { text: 'Comparison', link: '/comparisons' },
-          { text: 'Telemetry', link: '/TELEMETRY' },
-          { text: 'Tuning and simulation', link: '/TUNING-SIMULATION' }
+          { text: 'Architecture', link: '/architecture' }
         ]
       },
       {
-        text: 'Implementation',
+        text: 'API reference',
         items: [
-          { text: 'API coverage', link: '/API-COVERAGE' },
-          { text: 'Execution model', link: '/EXECUTION-MODEL' },
-          { text: 'Hardware validation', link: '/HARDWARE-VALIDATION' },
-          { text: 'Deployment research', link: '/DEPLOYMENT' }
+          { text: 'API overview', link: '/api/' },
+          { text: 'PID and control', link: '/api/pid' },
+          { text: 'Motors', link: '/api/motors' },
+          { text: '3-wire and triggers', link: '/api/three-wire' },
+          { text: 'Sensors and peripherals', link: '/api/sensors' },
+          { text: 'Telemetry and simulation', link: '/api/telemetry' },
+          { text: 'Runtime and scheduler', link: '/api/runtime' },
+          { text: 'Status values', link: '/api/status' }
         ]
       }
     ],
+    docFooter: {
+      prev: 'Previous',
+      next: 'Next'
+    },
     socialLinks: [],
     search: {
       provider: 'local'
     },
     footer: {
-      message: 'DOONOS is a research prototype. It is not a verified VEXos runtime.',
       copyright: 'DOONOS'
     }
   }

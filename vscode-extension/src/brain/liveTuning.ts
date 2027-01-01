@@ -2,12 +2,16 @@ import { randomBytes } from "node:crypto";
 import { SerialPort } from "serialport";
 import * as vscode from "vscode";
 import { candidatePortPath, detectBrainPorts } from "./ports";
-import { formatGainLine, parseSampleLine } from "./protocol";
+import {
+  formatGainLine,
+  gainNames,
+  gainScale,
+  parseSampleLine,
+} from "./protocol";
+import { liveSampleLimit, serialLineBufferLimit } from "../config";
 
 const motorIdField = 0;
 const firstGainField = 6;
-const gainScale = 1_000_000;
-const gainNames = ["kP", "kI", "kD", "kF", "kS", "kV", "kA", "kG"] as const;
 
 export function openLiveTuningPanel(
   context: vscode.ExtensionContext,
@@ -85,7 +89,7 @@ export function openLiveTuningPanel(
       });
       port.on("data", (data: Buffer) => {
         lineBuffer += data.toString("utf8");
-        if (lineBuffer.length > 16384) {
+        if (lineBuffer.length > serialLineBufferLimit) {
           lineBuffer = "";
           post({ type: "error", message: "Serial line exceeded the buffer limit." });
           return;
@@ -254,7 +258,7 @@ function getHtml(webview: vscode.Webview): string {
     const canvas = document.getElementById("graph");
     const context = canvas.getContext("2d");
     const samples = [];
-    const gainNames = ["kP", "kI", "kD", "kF", "kS", "kV", "kA", "kG"];
+    const gainNames = ${JSON.stringify(gainNames)};
     const palette = ["#00a3ff", "#ff8c42", "#a77dff", "#21b57a", "#ed4d73", "#a3a83b", "#4db9b5", "#dc66cb"];
 
     function drawGraph() {
@@ -374,7 +378,7 @@ function getHtml(webview: vscode.Webview): string {
           : "Disconnected.";
       } else if (data.type === "sample") {
         samples.push(data.values.slice(1, ${firstGainField}));
-        if (samples.length > 300) {
+        if (samples.length > ${liveSampleLimit}) {
           samples.shift();
         }
         motorIdInput.value = String(data.values[${motorIdField}]);

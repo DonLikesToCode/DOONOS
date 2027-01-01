@@ -1,5 +1,7 @@
 #pragma once
 
+#include "doonos/config.hpp"
+#include "doonos/hal/motor.hpp"
 #include "doonos/pid.hpp"
 #include "doonos/runtime.hpp"
 
@@ -8,44 +10,24 @@
 namespace doonos {
 namespace hardware {
 
-enum class Gearset : uint8_t {
-  red,
-  green,
-  blue
-};
+using Gearset = hal::Gearset;
+using MotorType = hal::MotorType;
+using BrakeMode = hal::BrakeMode;
+using FollowMode = hal::FollowMode;
+using MotorConfiguration = hal::MotorConfiguration;
+using MotorIO = hal::MotorIO;
 
-enum class MotorType : uint8_t {
-  standard_11w,
-  standard_5_5w
-};
-
-enum class BrakeMode : uint8_t {
-  coast,
-  brake,
-  hold
-};
-
-enum class FollowMode : uint8_t {
-  output,
-  setpoint
-};
-
-struct MotorConfiguration {
+struct MotorConfig {
   Gearset gearset;
   MotorType type;
   BrakeMode brakeMode;
   float currentLimitMilliamps;
   float voltageCompensationMillivolts;
-};
+  float deadbandMillivolts;
+  float slewRateMillivoltsPerSecond;
 
-struct MotorIO {
-  void* context;
-  Status (*configure)(void* context, int8_t signedPort,
-                      const MotorConfiguration* configuration);
-  Status (*writeVoltage)(void* context, int8_t signedPort,
-                         float millivolts);
-  Status (*readPosition)(void* context, int8_t signedPort,
-                         float* degrees);
+  MotorConfig(Gearset gearset = Gearset::green,
+              MotorType type = MotorType::standard_11w);
 };
 
 Status installMotorIO(const MotorIO* io);
@@ -53,6 +35,7 @@ Status installMotorIO(const MotorIO* io);
 class Motor : public PeriodicTask {
  public:
   Motor(int8_t signedPort, Gearset gearset, MotorType type);
+  Motor(int8_t signedPort, const MotorConfig& configuration);
   virtual ~Motor();
 
   Status setVoltage(float millivolts);
@@ -72,6 +55,8 @@ class Motor : public PeriodicTask {
  protected:
   virtual Status setFollowerSetpoint(float setpoint);
   virtual bool followerSetpoint(float* setpoint) const;
+  virtual Status processVoltage(float requestedMillivolts, float dt,
+                               float* outputMillivolts) const;
   Status applyVoltage(float millivolts, float dt);
   Status updateFollower(float* voltage, bool* handled);
   void setInternalVoltage(float millivolts);
@@ -93,7 +78,7 @@ class Motor : public PeriodicTask {
 
 class MotorGroup : public PeriodicTask {
  public:
-  static const uint8_t kMaxMotors = 21;
+  static const uint8_t kMaxMotors = config::kMotorGroupCapacity;
 
   MotorGroup();
   ~MotorGroup() override;
@@ -109,10 +94,25 @@ class MotorGroup : public PeriodicTask {
   Status registrationStatus_;
 };
 
+struct ServoConfig {
+  MotorConfig motor;
+  control::PidConfig controller;
+  float moveRateDegreesPerSecond;
+  bool softLimitsEnabled;
+  float minimumDegrees;
+  float maximumDegrees;
+
+  ServoConfig();
+  ServoConfig(const MotorConfig& motor,
+              const control::PidConfig& controller);
+  ServoConfig(Gearset gearset, MotorType type, const control::Gains& gains);
+};
+
 class ServoMotor : public Motor {
  public:
   ServoMotor(int8_t signedPort, Gearset gearset, MotorType type,
              const control::Gains& gains);
+  ServoMotor(int8_t signedPort, const ServoConfig& configuration);
 
   Status setTargetPosition(float degrees);
   Status setSoftLimits(float minimumDegrees, float maximumDegrees);

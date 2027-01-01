@@ -3,6 +3,12 @@ import { access, stat } from "fs/promises";
 import { constants } from "fs";
 import { resolve } from "path";
 import * as vscode from "vscode";
+import {
+  makeCommand,
+  maximumProgramSlot,
+  minimumProgramSlot,
+  uploadTarget,
+} from "../config";
 
 function makeSafeBinPath(binPath: string): string {
   const absolutePath = resolve(binPath).replace(/\\/g, "/");
@@ -23,8 +29,14 @@ export async function uploadProgram(
       "upload refused: validate the VEXos ABI and set DOONOS_ABI_VALIDATED=1 first",
     );
   }
-  if (!Number.isInteger(slot) || slot < 1 || slot > 8) {
-    throw new Error("slot must be an integer from 1 through 8");
+  if (
+    !Number.isInteger(slot) ||
+    slot < minimumProgramSlot ||
+    slot > maximumProgramSlot
+  ) {
+    throw new Error(
+      `slot must be an integer from ${minimumProgramSlot} through ${maximumProgramSlot}`,
+    );
   }
 
   const programPath = makeSafeBinPath(binPath);
@@ -38,8 +50,8 @@ export async function uploadProgram(
 
   await new Promise<void>((resolvePromise, rejectPromise) => {
     const child = spawn(
-      "make",
-      ["-C", root, "upload", `BIN=${programPath}`, `SLOT=${slot}`],
+      makeCommand,
+      ["-C", root, uploadTarget, `BIN=${programPath}`, `SLOT=${slot}`],
       { env: process.env, stdio: ["ignore", "pipe", "pipe"] },
     );
     child.stdout?.on("data", (chunk: Buffer) => output.append(chunk.toString()));

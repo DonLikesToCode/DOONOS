@@ -1,11 +1,10 @@
-# PID and utility controllers
+# PID and control
 
 ## Gains
 
-```cpp
-namespace doonos {
-namespace control {
+`doonos::control::Gains` stores the eight controller and feedforward terms:
 
+```cpp
 struct Gains {
   float kP;
   float kI;
@@ -17,38 +16,49 @@ struct Gains {
   float kG;
 };
 
-}
-}
+struct PidConfig {
+  Gains gains;
+  float outputMinimum;
+  float outputMaximum;
+  float integralZone;
+  float integralLimit;
+  float positionTolerance;
+  float velocityTolerance;
+  float continuousMinimum;
+  float continuousMaximum;
+  bool continuous;
+
+  PidConfig();
+  explicit PidConfig(const Gains& gains);
+};
 ```
 
-The terms are:
-
-- `kP`: proportional position error
-- `kI`: integral position error
-- `kD`: derivative of position error
-- `kF`: direct setpoint feedforward
-- `kS`: static-feedforward direction
-- `kV`: setpoint velocity feedforward
-- `kA`: setpoint acceleration feedforward
-- `kG`: gravity/feedforward multiplier
-
-All gains must be finite. Aggregate member initialization must provide all
-eight values.
+| Gain | Contribution |
+| --- | --- |
+| `kP` | Position error |
+| `kI` | Accumulated position error |
+| `kD` | Rate of position error |
+| `kF` | Setpoint |
+| `kS` | Static direction |
+| `kV` | Setpoint velocity |
+| `kA` | Setpoint acceleration |
+| `kG` | Gravity input |
 
 ```cpp compile
-const doonos::control::Gains gains =
-    {18.0f, 0.0f, 0.4f, 0.0f, 0.0f, 0.0f, 0.0f, 900.0f};
+Gains gains = {18.0f, 0.0f, 0.4f, 0.0f, 0.2f, 0.0f, 0.0f, 900.0f};
+PIDController controller(gains);
 ```
+
+The aggregate order is `kP, kI, kD, kF, kS, kV, kA, kG`. Supply finite
+values. `setGains` validates the full aggregate.
 
 ## PIDController
 
 ```cpp
-namespace doonos {
-namespace control {
-
 class PIDController {
  public:
   explicit PIDController(const Gains& gains);
+  explicit PIDController(const PidConfig& configuration);
 
   void reset();
   Status setGains(const Gains& gains);
@@ -67,62 +77,68 @@ class PIDController {
   float positionError() const;
   float velocityError() const;
 };
-
-}
-}
 ```
 
-### constructor and configuration
+`PidConfig` separates initial controller settings from calculation state.
+Its gains-taking constructor uses the same defaults as the original
+`PIDController(Gains)` constructor. Configuration fields may be adjusted before
+constructing the controller.
 
-The constructor accepts gains. `reset` clears integral and derivative state.
-`setGains` validates all gains and changes them without clearing state. It
-returns `Status::invalid_argument` for invalid gains. `gains()` returns the
-current aggregate without modifying controller state.
+- `setOutputRange` clamps the final output to a finite minimum and maximum.
+- `setIntegralZone` clears accumulated error while the absolute position error
+  is outside a positive zone. A zone of zero disables zone clearing.
+- `setIntegralLimit` caps the integral term symmetrically.
+- `setTolerance` configures the position and velocity thresholds for
+  `atSetpoint()`.
+- `setContinuousInput` wraps error to the shortest path across the selected
+  range, useful for headings and angles.
+- `reset` clears integral, derivative, and error history.
+- `calculate` accepts setpoint, measurement, elapsed seconds, setpoint velocity
+  and acceleration, a gravity input, and an output pointer.
 
-`setOutputRange` requires finite minimum and maximum with minimum less than
-maximum. `setIntegralZone` requires a non-negative finite zone.
-`setIntegralLimit` requires a non-negative finite limit and clamps the current
-integral into the new bound. `setTolerance` requires non-negative finite
-position and velocity tolerances.
+The initial output range is effectively unbounded. The integral zone starts
+disabled, the integral cap starts at a large finite value, and the initial
+position tolerance is zero.
 
-`setContinuousInput` enables shortest-path error handling over a finite range
-where minimum is less than maximum. `disableContinuousInput` restores ordinary
-setpoint-minus-measurement error.
-
-### calculate
-
-`calculate` requires a non-null output and finite setpoint, measurement, positive
-`dt`, setpoint velocity, setpoint acceleration, gravity, and gains. It computes:
-
-- proportional, integral, and derivative terms
-- direct setpoint, static, velocity, acceleration, and gravity feedforward
-- integral clamping and optional integral reset outside the integral zone
-- output clamping to the configured range
+The result combines PID output with
+`kF * setpoint + kS * direction + kV * velocity + kA * acceleration + kG * gravity`.
+Static direction follows setpoint velocity, or position error when velocity is
+zero. The first derivative sample is zero.
 
 ```cpp compile
-Gains gains = {2.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+Gains gains = {2.0f, 0.1f, 0.05f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 PIDController pid(gains);
 pid.setOutputRange(-12.0f, 12.0f);
+pid.setIntegralZone(20.0f);
+pid.setIntegralLimit(4.0f);
+pid.setTolerance(1.0f, 2.0f);
+
 float output = 0.0f;
-Status status = pid.calculate(3.0f, 1.0f, 0.020f, 0.0f, 0.0f, 0.0f,
-                              &output);
+Status status =
+    pid.calculate(90.0f, 20.0f, 0.010f, 0.0f, 0.0f, 0.0f, &output);
+bool settled = pid.atSetpoint();
 ```
 
-The first derivative sample is zero because no previous error exists.
+`atSetpoint()` becomes true after a successful calculation when both configured
+tolerances are met. `positionError()` and `velocityError()` return the latest
+errors.
 
-### state access
+### Continuous angles
 
-`atSetpoint` returns true only after at least one successful calculation and
-while absolute position error is within the position tolerance and absolute
-derivative error is within the velocity tolerance. `positionError` and
-`velocityError` return the latest errors; before a calculation they are zero.
+For a degree heading, configure one full rotation:
+
+```cpp compile
+Gains gains = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+PIDController heading(gains);
+heading.setContinuousInput(-180.0f, 180.0f);
+```
+
+An error from `179` to `-179` is treated as a two-degree turn, not a full
+rotation.
 
 ## SlewRateLimiter
 
 ```cpp
-namespace doonos {
-namespace control {
-
 class SlewRateLimiter {
  public:
   explicit SlewRateLimiter(float rateLimit, float initialValue = 0.0f);
@@ -132,29 +148,20 @@ class SlewRateLimiter {
   Status calculate(float input, float dt, float* output);
   float value() const;
 };
-
-}
-}
 ```
 
-The constructor and `setRateLimit` require the public operation to have a
-positive finite limit. `setRateLimit` rejects zero and negative limits.
-`calculate` advances at most `rateLimit * dt` toward `input` and requires
-`dt > 0`, finite input, and a non-null output.
+`calculate` moves toward the input by at most `rateLimit * dt`. Rate limits
+must be positive and finite; elapsed time must be positive.
 
 ```cpp compile
 SlewRateLimiter limiter(2.0f);
-float output = 0.0f;
-Status status = limiter.calculate(10.0f, 0.25f, &output);
-limiter.reset(0.0f);
+float limited = 0.0f;
+limiter.calculate(10.0f, 0.25f, &limited);
 ```
 
 ## Debouncer
 
 ```cpp
-namespace doonos {
-namespace control {
-
 class Debouncer {
  public:
   explicit Debouncer(float debounceSeconds, bool initialValue = false);
@@ -163,28 +170,7 @@ class Debouncer {
   void reset(bool value);
   bool value() const;
 };
-
-}
-}
 ```
 
-`calculate` accepts finite, non-negative `dt` and debounce time. It emits the
-debounced value after the candidate remains unchanged for at least the debounce
-duration. `reset` immediately sets both accepted and candidate values.
-
-```cpp compile
-Debouncer debouncer(0.020f, false);
-bool debounced = false;
-Status status = debouncer.calculate(true, 0.010f, &debounced);
-```
-
-## tuning, telemetry, and replay
-
-The PID API provides `Gains`, `setGains`, `calculate`, `atSetpoint`,
-`positionError`, and `velocityError`. Callback-based telemetry recording and
-replay are implemented separately in `doonos/telemetry.hpp`; they do not add a
-concrete file, serial, or VEXos backend.
-
-For the D1 sample and gain line formats, see
-[Telemetry and replay](../TELEMETRY.md) and
-[PID tuning, simulation, and diagnostics](../TUNING-SIMULATION.md).
+`calculate` changes its output after the candidate input has remained stable
+for the configured duration.

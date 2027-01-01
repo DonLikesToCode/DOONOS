@@ -1,5 +1,7 @@
 #pragma once
 
+#include "doonos/config.hpp"
+#include "doonos/hal/sensor.hpp"
 #include "doonos/input.hpp"
 #include "doonos/runtime.hpp"
 
@@ -8,37 +10,9 @@
 namespace doonos {
 namespace hardware {
 
-enum class SensorKind : uint8_t {
-  inertial,
-  rotation,
-  optical,
-  distance,
-  gps,
-  vision
-};
-
-enum class SensorProperty : uint8_t {
-  heading,
-  rotation,
-  acceleration,
-  position,
-  velocity,
-  hue,
-  proximity,
-  distance,
-  x,
-  y,
-  object_count,
-  object_x,
-  object_y
-};
-
-struct SensorIO {
-  void* context;
-  Status (*read)(void* context, int8_t port, SensorKind kind,
-                 SensorProperty property, uint8_t objectIndex, float* value);
-  Status (*calibrate)(void* context, int8_t port, SensorKind kind);
-};
+using SensorKind = hal::SensorKind;
+using SensorProperty = hal::SensorProperty;
+using SensorIO = hal::SensorIO;
 
 Status installSensorIO(const SensorIO* io);
 
@@ -61,6 +35,8 @@ class SmartSensor : public PeriodicTask {
  protected:
   int8_t port() const;
   Status readPrimary(float* value);
+  virtual Status filterValue(float previous, float input, float alpha,
+                             float* filtered) const;
 
  private:
   Status readRaw(SensorProperty property, uint8_t objectIndex,
@@ -125,37 +101,9 @@ class VisionSensor : public SmartSensor {
   Status objectY(uint8_t index, float* center);
 };
 
-enum class ControllerAxis : uint8_t {
-  left_x,
-  left_y,
-  right_x,
-  right_y
-};
-
-enum class ControllerButtonId : uint8_t {
-  a,
-  b,
-  x,
-  y,
-  l1,
-  l2,
-  r1,
-  r2,
-  up,
-  down,
-  left,
-  right
-};
-
-struct ControllerIO {
-  void* context;
-  Status (*readAxis)(void* context, uint8_t controller,
-                     ControllerAxis axis, float* value);
-  Status (*readButton)(void* context, uint8_t controller,
-                       ControllerButtonId button, bool* value);
-  Status (*rumble)(void* context, uint8_t controller, const char* pattern);
-  Status (*connected)(void* context, uint8_t controller, bool* value);
-};
+using ControllerAxis = hal::ControllerAxis;
+using ControllerButtonId = hal::ControllerButtonId;
+using ControllerIO = hal::ControllerIO;
 
 Status installControllerIO(const ControllerIO* io);
 
@@ -204,10 +152,7 @@ class Controller {
   uint8_t id_;
 };
 
-struct RadioLinkIO {
-  void* context;
-  Status (*connected)(void* context, bool* value);
-};
+using RadioLinkIO = hal::RadioLinkIO;
 
 Status installRadioLinkIO(const RadioLinkIO* io);
 

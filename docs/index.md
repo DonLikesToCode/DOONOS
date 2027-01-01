@@ -3,37 +3,50 @@ layout: home
 
 hero:
   name: DOONOS
-  text: Independent C++ platform for VEX V5
-  tagline: Research-first APIs, control math, and scheduler code with explicit hardware boundaries.
+  text: C++ tools for VEX V5 robots
+  tagline: Build robot behavior with typed device APIs, control math, and scheduled updates.
   actions:
     - theme: brand
-      text: getting started
+      text: Get started
       link: /getting-started
     - theme: alt
-      text: architecture
-      link: /architecture
+      text: Browse the API
+      link: /api/
 
 features:
-  - title: host-testable core
-    details: PID, slewing, debouncing, motor groups, 3-wire devices, sensors, and a cooperative scheduler run as host C++.
-  - title: injected I/O
-    details: Device-facing APIs call supplied function tables. These callbacks are implementation interfaces, not VEXos bindings.
-  - title: conservative hardware status
-    details: No startup code, linker script, flat image, Brain test, verified jump-table ABI, or upload implementation.
-  - title: planned host workflows
-    details: Callback-based telemetry/replay, PID tuning, simulation, and diagnostics are documented without claiming VEXos or hardware support.
+  - title: Control systems
+    details: Compose PID, feedforward, slew limiting, and debouncing for responsive robot behavior.
+  - title: Hardware APIs
+    details: Work with motors, sensors, controller inputs, ADI ports, and triggers through clear C++ interfaces.
+  - title: Testable robot code
+    details: Use callback-based I/O, a periodic scheduler, simulation, telemetry, and replay in focused workflows.
 ---
 
-# project status
+# Build robot behavior with DOONOS
 
-DOONOS is an early prototype. It has host-side control and device abstractions, but it is not a complete or hardware-verified V5 runtime.
+DOONOS is a modular C++ library for robot control and hardware-facing APIs.
+Its umbrella header, `doonos.h`, brings control math, device wrappers, runtime
+tools, simulation, and telemetry into one project.
 
-The Makefile currently supports host tests and ARM relocatable object compilation. It does not link an executable, create a `.bin`, or invoke VEXos.
+## Start here
 
-<div class="tip custom-block">
+- [Getting started](getting-started.md) — build the host tests and ARM objects,
+  then compose a control loop.
+- [API reference](api/index.md) — browse every public module and class.
+- [Architecture](architecture.md) — see how applications, callbacks, and the
+  scheduler fit together.
 
-**not yet verified**
+## A familiar workflow
 
-The `0x037FC000` jump-table constant is research context only. No DOONOS I/O implementation has verified offsets or signatures on a Brain.
+```cpp compile
+const doonos::control::Gains gains =
+    {2.0f, 0.0f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+doonos::control::PIDController controller(gains);
+controller.setOutputRange(-12.0f, 12.0f);
 
-</div>
+float output = 0.0f;
+controller.calculate(90.0f, 20.0f, 0.010f, 0.0f, 0.0f, 0.0f, &output);
+```
+
+The Makefile runs native tests with `make test` and compiles ARM relocatable
+objects with `make build`.

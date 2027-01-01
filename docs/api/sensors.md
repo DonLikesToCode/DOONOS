@@ -1,55 +1,29 @@
-# smart sensors, controllers, and radio
+# Smart sensors and peripherals
 
-## SensorKind and SensorProperty
+## Sensor backend
 
 ```cpp
-namespace doonos {
-namespace hardware {
-
 enum class SensorKind : uint8_t {
-  inertial,
-  rotation,
-  optical,
-  distance,
-  gps,
-  vision
+  inertial, rotation, optical, distance, gps, vision
 };
 
 enum class SensorProperty : uint8_t {
-  heading,
-  rotation,
-  acceleration,
-  position,
-  velocity,
-  hue,
-  proximity,
-  distance,
-  x,
-  y,
-  object_count,
-  object_x,
-  object_y
+  heading, rotation, acceleration, position, velocity, hue, proximity,
+  distance, x, y, object_count, object_x, object_y
 };
 
-}
-}
-```
-
-## SensorIO
-
-```cpp
 struct SensorIO {
   void* context;
-  Status (*read)(void* context, int8_t port, SensorKind kind,
-                 SensorProperty property, uint8_t objectIndex, float* value);
-  Status (*calibrate)(void* context, int8_t port, SensorKind kind);
+  Status (*read)(void*, int8_t port, SensorKind, SensorProperty,
+                 uint8_t objectIndex, float* value);
+  Status (*calibrate)(void*, int8_t port, SensorKind);
 };
 
 Status installSensorIO(const SensorIO* io);
 ```
 
-Installation requires a non-null table and read callback. Calibration returns
-`Status::unsupported` if `calibrate` is null.
+Smart ports range from 1 through 21. Install a table with a read callback
+before using a sensor. Calibration uses the optional `calibrate` callback.
 
 ## SmartSensor
 
@@ -69,81 +43,49 @@ class SmartSensor : public PeriodicTask {
   Status setFilterAlpha(float alpha);
   Status calibrate();
   Status periodicUpdate(float dt) override;
+
+ protected:
+  virtual Status filterValue(float previous, float input, float alpha,
+                             float* filtered) const;
 };
 ```
 
-Smart ports must be 1 through 21. `read` on the primary property returns the
-filtered cache when filtering is enabled and a cached value exists. Other
-properties read directly through the callback.
+Configuration applies to the primary property unless a read method specifies
+another property:
 
-- `zero`: uses the current raw primary value and sets offset to its negation.
-- `setOffset`: finite offset.
-- `setInverted`: negates transformed primary values.
-- `setContinuousInput`: enables wrapped range handling with minimum less than
-  maximum.
-- `setFilterAlpha`: finite 0 through 1; periodic updates use exponential
-  smoothing.
-- `calibrate`: delegates to SensorIO calibration.
-- `periodicUpdate`: validates `dt` and refreshes the primary-property filter.
+- `zero` reads the primary value and sets the offset to its negative.
+- `setOffset` sets a finite additive offset.
+- `setInverted` enables or disables sign inversion.
+- `setContinuousInput` uses the difference between its arguments as the period
+  and wraps around the first argument. For example, `(0, 360)` maps a heading
+  of 359 degrees to -1 degree.
+- `disableContinuousInput` disables wrapping.
+- `setFilterAlpha` selects an exponential filter factor from 0 to 1.
+- `calibrate` calls the installed calibration callback.
+- `periodicUpdate` refreshes the filtered primary-property value.
 
-For primary properties, `transform` applies offset, inversion, and continuous
-wrap in that order.
+Override `filterValue` to provide a custom primary-property filter. The
+default implementation applies the configured exponential factor.
 
-## sensor classes
+## Sensor classes
 
-```cpp
-class InertialSensor : public SmartSensor {
- public:
-  explicit InertialSensor(int8_t port);
-  Status heading(float* degrees);
-  Status rotation(float* degrees);
-  Status acceleration(float* value);
-};
+| Class | Constructor | Read methods |
+| --- | --- | --- |
+| `InertialSensor` | `InertialSensor(int8_t port)` | `heading`, `rotation`, `acceleration` |
+| `RotationSensor` | `RotationSensor(int8_t port)` | `position`, `velocity` |
+| `OpticalSensor` | `OpticalSensor(int8_t port)` | `hue`, `proximity` |
+| `DistanceSensor` | `DistanceSensor(int8_t port)` | `millimeters` |
+| `GPSSensor` | `GPSSensor(int8_t port)` | `x`, `y`, `heading` |
+| `VisionSensor` | `VisionSensor(int8_t port)` | `objectCount`, `objectX`, `objectY` |
 
-class RotationSensor : public SmartSensor {
- public:
-  explicit RotationSensor(int8_t port);
-  Status position(float* degrees);
-  Status velocity(float* degreesPerSecond);
-};
-
-class OpticalSensor : public SmartSensor {
- public:
-  explicit OpticalSensor(int8_t port);
-  Status hue(float* degrees);
-  Status proximity(float* percent);
-};
-
-class DistanceSensor : public SmartSensor {
- public:
-  explicit DistanceSensor(int8_t port);
-  Status millimeters(float* value);
-};
-
-class GPSSensor : public SmartSensor {
- public:
-  explicit GPSSensor(int8_t port);
-  Status x(float* millimeters);
-  Status y(float* millimeters);
-  Status heading(float* degrees);
-};
-
-class VisionSensor : public SmartSensor {
- public:
-  explicit VisionSensor(int8_t port);
-  Status objectCount(float* count);
-  Status objectX(uint8_t index, float* center);
-  Status objectY(uint8_t index, float* center);
-};
-```
-
-Primary properties are heading for inertial/GPS, position for rotation, hue for
-optical, distance for distance, and object count for vision.
+Each read method accepts an output pointer. Vision object coordinates also
+accept an object index.
 
 ```cpp compile
 InertialSensor inertial(8);
 inertial.setContinuousInput(0.0f, 360.0f);
 inertial.setFilterAlpha(0.25f);
+
 float heading = 0.0f;
 inertial.heading(&heading);
 
@@ -156,50 +98,30 @@ float millimeters = 0.0f;
 distance.millimeters(&millimeters);
 ```
 
-Sensor reads reject null output pointers and non-finite raw values. Non-finite
-raw values produce `Status::device_error`.
+The primary properties are inertial/GPS heading, rotation position, optical
+hue, distance, and vision object count.
 
-## controller
+## Controller
 
 ```cpp
-enum class ControllerAxis : uint8_t {
-  left_x,
-  left_y,
-  right_x,
-  right_y
-};
+enum class ControllerAxis : uint8_t { left_x, left_y, right_x, right_y };
 
 enum class ControllerButtonId : uint8_t {
-  a,
-  b,
-  x,
-  y,
-  l1,
-  l2,
-  r1,
-  r2,
-  up,
-  down,
-  left,
-  right
+  a, b, x, y, l1, l2, r1, r2, up, down, left, right
 };
 
 struct ControllerIO {
   void* context;
-  Status (*readAxis)(void* context, uint8_t controller,
-                     ControllerAxis axis, float* value);
-  Status (*readButton)(void* context, uint8_t controller,
-                       ControllerButtonId button, bool* value);
-  Status (*rumble)(void* context, uint8_t controller, const char* pattern);
-  Status (*connected)(void* context, uint8_t controller, bool* value);
+  Status (*readAxis)(void*, uint8_t controller, ControllerAxis, float*);
+  Status (*readButton)(void*, uint8_t controller, ControllerButtonId, bool*);
+  Status (*rumble)(void*, uint8_t controller, const char* pattern);
+  Status (*connected)(void*, uint8_t controller, bool*);
 };
 
 Status installControllerIO(const ControllerIO* io);
 ```
 
-Installation requires a non-null table plus axis and button callbacks. Rumble
-and connected operations require their callbacks and otherwise return
-`Status::not_configured`.
+Controller IDs are 1 and 2. Axis and button callbacks are required.
 
 ```cpp
 class ControllerButton {
@@ -220,24 +142,13 @@ class Controller {
   Status connected(bool* value) const;
   uint8_t id() const;
 
-  ControllerButton a;
-  ControllerButton b;
-  ControllerButton x;
-  ControllerButton y;
-  ControllerButton l1;
-  ControllerButton l2;
-  ControllerButton r1;
-  ControllerButton r2;
-  ControllerButton up;
-  ControllerButton down;
-  ControllerButton left;
-  ControllerButton right;
+  ControllerButton a, b, x, y, l1, l2, r1, r2;
+  ControllerButton up, down, left, right;
 };
 ```
 
-Controller IDs are 1 or 2. Invalid IDs reject axis, rumble, and connection
-calls. `ControllerButton.pressed` also rejects a null controller or output.
-`input` returns a callback object that can be used by `Trigger` or `Solenoid`.
+Button members expose `pressed()` and `input()`. Use the BooleanInput returned
+by `input()` with a trigger or solenoid binding.
 
 ```cpp compile
 Controller primary(1);
@@ -248,12 +159,12 @@ primary.a.pressed(&pressed);
 primary.rumble("..");
 ```
 
-## radio
+## RadioLink
 
 ```cpp
 struct RadioLinkIO {
   void* context;
-  Status (*connected)(void* context, bool* value);
+  Status (*connected)(void*, bool* value);
 };
 
 Status installRadioLinkIO(const RadioLinkIO* io);
@@ -264,6 +175,5 @@ class RadioLink {
 };
 ```
 
-`installRadioLinkIO` requires a non-null table and connected callback.
-`RadioLink.connected` rejects a null output and reports `Status::not_configured`
-before installation.
+Install a `RadioLinkIO` table with its `connected` callback before querying
+link state.

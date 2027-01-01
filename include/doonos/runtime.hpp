@@ -1,10 +1,15 @@
 #pragma once
 
+#include "doonos/config.hpp"
+#include "doonos/hal/system.hpp"
 #include "doonos/status.hpp"
 
 #include <stdint.h>
 
 namespace doonos {
+
+static const uint32_t kRuntimeCheckpointLimitMilliseconds =
+    config::kRuntimeCheckpointLimitMilliseconds;
 
 class PeriodicTask {
  public:
@@ -14,7 +19,7 @@ class PeriodicTask {
 
 class Scheduler {
  public:
-  static const uint8_t kCapacity = 64;
+  static const uint8_t kCapacity = config::kSchedulerCapacity;
 
   Status registerTask(PeriodicTask* task);
   void unregisterTask(PeriodicTask* task);
@@ -25,14 +30,11 @@ class Scheduler {
   uint8_t count_;
 };
 
-struct RuntimeHooks {
-  void* context;
-  bool (*shouldRun)(void* context);
-  Status (*yieldToVexos)(void* context, uint32_t periodMilliseconds);
-};
+using RuntimeHooks = hal::SystemIO;
 
 Scheduler& scheduler();
 Status configureRuntime(const RuntimeHooks& hooks);
+Status runtimeCheckpoint();
 Status runBackgroundLoop();
 
 }

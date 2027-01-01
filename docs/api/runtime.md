@@ -1,29 +1,21 @@
-# runtime and scheduler
+# Runtime and scheduler
 
 ## PeriodicTask
 
 ```cpp
-namespace doonos {
-
 class PeriodicTask {
  public:
-  virtual ~PeriodicTask() {}
+  virtual ~PeriodicTask();
   virtual Status periodicUpdate(float dt) = 0;
 };
-
-}
 ```
 
-`periodicUpdate` receives elapsed seconds. Implementations must reject zero,
-negative, or non-finite `dt` unless the specific implementation has different
-documented behavior. `Motor`, `MotorGroup`, `ServoMotor`, `SmartSensor`,
-`Solenoid`, and `Trigger` derive from `PeriodicTask`.
+`dt` is elapsed time in seconds. Motors, motor groups, servos, smart sensors,
+solenoids, triggers, and telemetry protocols use periodic updates.
 
 ## Scheduler
 
 ```cpp
-namespace doonos {
-
 class Scheduler {
  public:
   static const uint8_t kCapacity = 64;
@@ -34,74 +26,71 @@ class Scheduler {
 };
 
 Scheduler& scheduler();
-
-}
 ```
 
-### registerTask
-
-Registers a task once. A repeated pointer returns `Status::ok`. A new task
-after 64 registered tasks returns `Status::capacity_exceeded`.
-
-### unregisterTask
-
-Removes a registered task. It is safe to call with an unregistered pointer.
-
-### runOnce
-
-Calls every registered task with the supplied `dt`. It validates `dt` and
-returns the first non-`ok` task status; it continues through the remaining task
-list after a task error.
+`registerTask` stores each task once, rejects null pointers, and returns
+`Status::capacity_exceeded` when all 64 slots are in use. `unregisterTask`
+removes a task if present. `runOnce(dt)` calls every registered task with the
+same interval and returns the first error after finishing the update pass.
 
 ```cpp compile
-doonos::Scheduler& scheduler = doonos::scheduler();
-Status status = scheduler.runOnce(0.010f);
+doonos::Scheduler& tasks = doonos::scheduler();
+doonos::Status status = tasks.runOnce(0.010f);
 ```
 
-## runtime hooks
+## RuntimeHooks
 
 ```cpp
-namespace doonos {
-
 struct RuntimeHooks {
   void* context;
   bool (*shouldRun)(void* context);
   Status (*yieldToVexos)(void* context, uint32_t periodMilliseconds);
+  uint32_t (*nowMilliseconds)(void* context);
+  Status (*enterSafeIdle)(void* context, Status reason);
+
+  RuntimeHooks(void* context = 0,
+               bool (*shouldRun)(void*) = 0,
+               Status (*yieldToVexos)(void*, uint32_t) = 0,
+               uint32_t (*nowMilliseconds)(void*) = 0,
+               Status (*enterSafeIdle)(void*, Status) = 0);
 };
 
 Status configureRuntime(const RuntimeHooks& hooks);
+Status runtimeCheckpoint();
 Status runBackgroundLoop();
-
-}
 ```
 
-Both callbacks must be non-null. `configureRuntime` accepts the hook table.
-`runBackgroundLoop` calls `shouldRun`, runs a 10 ms scheduler update, then calls
-`yieldToVexos(..., 10)`, repeating until `shouldRun` becomes false or an update
-or yield returns an error.
+`shouldRun` and `yieldToVexos` are required. The clock and safe-idle callbacks
+are optional but must be supplied together. The convenience constructor also
+accepts only the first three fields.
+
+`runBackgroundLoop` checks `shouldRun`, runs the scheduler with `dt = 0.010f`,
+and calls `yieldToVexos(context, 10)` on each pass. It exits when `shouldRun`
+returns false or when an update or yield returns an error. If configured,
+`enterSafeIdle` receives the exit status.
 
 ```cpp
 struct RuntimeState {
   bool running;
+  uint32_t now;
 };
 
-bool shouldRun(void* context) {
-  RuntimeState* state = static_cast<RuntimeState*>(context);
-  return state->running;
-}
+bool shouldRun(void* context);
+Status yieldToVexos(void* context, uint32_t milliseconds);
+uint32_t nowMilliseconds(void* context);
+Status enterSafeIdle(void* context, Status reason);
 
-Status yieldToVexos(void* context, uint32_t periodMilliseconds) {
-  (void)context;
-  if (periodMilliseconds != 10) {
-    return Status::invalid_argument;
-  }
-  return Status::ok;
-}
-
-RuntimeState state = {true};
-RuntimeHooks hooks = {&state, shouldRun, yieldToVexos};
+RuntimeState state = {true, 0};
+RuntimeHooks hooks(&state, shouldRun, yieldToVexos, nowMilliseconds,
+                   enterSafeIdle);
 Status status = configureRuntime(hooks);
 ```
 
-This is a cooperative loop, not a hardware timer or VEXos task implementation.
-The supplied yield callback owns all real-time and firmware behavior.
+The optional clock enables a 50 ms checkpoint limit. A scheduler update that
+exceeds the limit exits through `enterSafeIdle` with `Status::device_error`.
+Call `runtimeCheckpoint()` from long-running cooperative work to yield through
+the configured callback and check the elapsed interval.
+
+The limit is checked at cooperative checkpoints and after scheduler tasks
+return. Keep periodic tasks bounded, and call `runtimeCheckpoint()` from
+long-running loops.

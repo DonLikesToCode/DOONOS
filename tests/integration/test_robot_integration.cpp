@@ -119,6 +119,20 @@ int main() {
   CHECK(installSensorIO(&simulation.sensorIO) == Status::ok);
   CHECK(installThreeWireIO(&simulation.threeWireIO) == Status::ok);
 
+  CHECK(simulation.step(0.0f) == Status::invalid_argument);
+  CHECK(simulation.setMotorPosition(0, 0.0f) == Status::invalid_argument);
+  CHECK(simulation.setMotorPosition(22, 0.0f) == Status::invalid_argument);
+  CHECK(simulation.setSensorValue(22, SensorKind::inertial,
+                                 SensorProperty::heading, 0, 1.0f) ==
+        Status::invalid_argument);
+  CHECK(simulation.setDigital('I', true) == Status::invalid_argument);
+  CHECK(simulation.setEncoder('A', 'A', 1) == Status::invalid_argument);
+  CHECK(simulation.motorIO.writeVoltage(simulation.motorIO.context, 21,
+                                        20000.0f) == Status::ok);
+  float clampedMotorVoltage = 0.0f;
+  CHECK(simulation.motorVoltage(21, &clampedMotorVoltage) == Status::ok);
+  CHECK(clampedMotorVoltage == config::kMaximumMotorVoltageMillivolts);
+
   CHECK(simulation.setDigital('A', false) == Status::ok);
   CHECK(simulation.setDigital('B', false) == Status::ok);
   CHECK(simulation.setDigital('C', true) == Status::ok);

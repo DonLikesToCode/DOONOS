@@ -55,6 +55,23 @@ int main() {
                                 &output) == Status::ok);
   CHECK(output == 2.0f);
 
+  doonos::control::PidConfig pidConfig(continuousGains);
+  pidConfig.outputMinimum = -1.0f;
+  pidConfig.outputMaximum = 1.0f;
+  pidConfig.continuous = true;
+  pidConfig.continuousMinimum = 0.0f;
+  pidConfig.continuousMaximum = 360.0f;
+  PIDController configuredPid(pidConfig);
+  CHECK(configuredPid.calculate(1.0f, 359.0f, 0.02f, 0.0f, 0.0f, 0.0f,
+                                &output) == Status::ok);
+  CHECK(output == 1.0f);
+  CHECK(configuredPid.positionError() == 2.0f);
+
+  pidConfig.continuousMaximum = pidConfig.continuousMinimum;
+  PIDController invalidConfigPid(pidConfig);
+  CHECK(invalidConfigPid.calculate(1.0f, 0.0f, 0.02f, 0.0f, 0.0f, 0.0f,
+                                   &output) == Status::invalid_argument);
+
   Gains feedforwardGains = {1.0f, 0.0f, 0.0f, 1.0f, 1.0f,
                             1.0f, 1.0f, 1.0f};
   PIDController feedforwardPid(feedforwardGains);

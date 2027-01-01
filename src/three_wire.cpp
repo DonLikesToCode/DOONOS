@@ -1,14 +1,12 @@
 #include "doonos/three_wire.hpp"
 
+#include "doonos/detail/helpers.hpp"
+
 namespace doonos {
 namespace hardware {
 namespace {
 
 const ThreeWireIO* threeWireIO = 0;
-
-bool validPort(char port) {
-  return port >= 'A' && port <= 'H';
-}
 
 }
 
@@ -23,7 +21,7 @@ Status installThreeWireIO(const ThreeWireIO* io) {
 DigitalInput::DigitalInput(char port) : port_(port) {}
 
 Status DigitalInput::read(bool* value) const {
-  if (!validPort(port_) || value == 0) {
+  if (!detail::validThreeWirePort(port_) || value == 0) {
     return Status::invalid_argument;
   }
   if (threeWireIO == 0 || threeWireIO->readDigital == 0) {
@@ -35,7 +33,7 @@ Status DigitalInput::read(bool* value) const {
 DigitalOutput::DigitalOutput(char port) : port_(port), value_(false) {}
 
 Status DigitalOutput::set(bool value) {
-  if (!validPort(port_)) {
+  if (!detail::validThreeWirePort(port_)) {
     return Status::invalid_argument;
   }
   if (threeWireIO == 0 || threeWireIO->writeDigital == 0) {
@@ -56,7 +54,7 @@ bool DigitalOutput::value() const {
 AnalogInput::AnalogInput(char port) : port_(port) {}
 
 Status AnalogInput::read(int32_t* value) const {
-  if (!validPort(port_) || value == 0) {
+  if (!detail::validThreeWirePort(port_) || value == 0) {
     return Status::invalid_argument;
   }
   if (threeWireIO == 0 || threeWireIO->readAnalog == 0) {
@@ -84,7 +82,8 @@ QuadratureEncoder::QuadratureEncoder(char portA, char portB)
     : portA_(portA), portB_(portB) {}
 
 Status QuadratureEncoder::counts(int32_t* value) const {
-  if (!validPort(portA_) || !validPort(portB_) || portA_ == portB_ ||
+  if (!detail::validThreeWirePort(portA_) ||
+      !detail::validThreeWirePort(portB_) || portA_ == portB_ ||
       value == 0) {
     return Status::invalid_argument;
   }
@@ -109,7 +108,7 @@ Solenoid::~Solenoid() {
 }
 
 Status Solenoid::set(bool extended) {
-  if (!validPort(port_)) {
+  if (!detail::validThreeWirePort(port_)) {
     return Status::invalid_argument;
   }
   if (threeWireIO == 0 || threeWireIO->writeDigital == 0) {
@@ -154,7 +153,7 @@ Status Solenoid::periodicUpdate(float dt) {
   if (registrationStatus_ != Status::ok) {
     return registrationStatus_;
   }
-  if (!validPort(port_)) {
+  if (!detail::validThreeWirePort(port_)) {
     return Status::invalid_argument;
   }
   if (!buttonBound_) {

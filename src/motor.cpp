@@ -1,35 +1,50 @@
 #include "doonos/motor.hpp"
 
+#include "doonos/detail/helpers.hpp"
+
 namespace doonos {
 namespace hardware {
 namespace {
 
-const float kMaximumVoltageMillivolts = 12000.0f;
 const MotorIO* motorIO = 0;
 
-bool finite(float value) {
-  return __builtin_isfinite(value);
-}
-
-float absolute(float value) {
-  return __builtin_fabsf(value);
-}
-
-float clamp(float value, float minimum, float maximum) {
-  if (value < minimum) {
-    return minimum;
-  }
-  if (value > maximum) {
-    return maximum;
-  }
-  return value;
-}
-
 bool validPort(int8_t signedPort) {
-  return signedPort != 0 && signedPort >= -21 && signedPort <= 21;
+  return detail::validMotorPort(signedPort);
+}
+
+bool validMotorConfig(const MotorConfig& configuration) {
+  const bool validGearset = configuration.gearset == Gearset::red ||
+                            configuration.gearset == Gearset::green ||
+                            configuration.gearset == Gearset::blue;
+  const bool validType = configuration.type == MotorType::standard_11w ||
+                         configuration.type == MotorType::standard_5_5w;
+  const bool validBrakeMode = configuration.brakeMode == BrakeMode::coast ||
+                              configuration.brakeMode == BrakeMode::brake ||
+                              configuration.brakeMode == BrakeMode::hold;
+  return validGearset && validType && validBrakeMode &&
+         detail::isFinite(configuration.currentLimitMilliamps) &&
+         configuration.currentLimitMilliamps >= 0.0f &&
+         detail::isFinite(configuration.voltageCompensationMillivolts) &&
+         configuration.voltageCompensationMillivolts >= 0.0f &&
+         configuration.voltageCompensationMillivolts <=
+             config::kMaximumMotorVoltageMillivolts &&
+         detail::isFinite(configuration.deadbandMillivolts) &&
+         configuration.deadbandMillivolts >= 0.0f &&
+         detail::isFinite(configuration.slewRateMillivoltsPerSecond) &&
+         configuration.slewRateMillivoltsPerSecond >= 0.0f;
 }
 
 }
+
+MotorConfig::MotorConfig(Gearset configuredGearset, MotorType configuredType)
+    : gearset(configuredGearset),
+      type(configuredType),
+      brakeMode(BrakeMode::coast),
+      currentLimitMilliamps(config::kDefaultMotorCurrentLimitMilliamps),
+      voltageCompensationMillivolts(
+          config::kDefaultMotorVoltageCompensationMillivolts),
+      deadbandMillivolts(0.0f),
+      slewRateMillivoltsPerSecond(0.0f) {}
 
 Status installMotorIO(const MotorIO* io) {
   if (io == 0 || io->writeVoltage == 0 || io->readPosition == 0) {
@@ -40,18 +55,28 @@ Status installMotorIO(const MotorIO* io) {
 }
 
 Motor::Motor(int8_t signedPort, Gearset gearset, MotorType type)
+    : Motor(signedPort, MotorConfig(gearset, type)) {}
+
+Motor::Motor(int8_t signedPort, const MotorConfig& configuration)
     : signedPort_(signedPort),
-      configuration_{gearset, type, BrakeMode::coast, 0.0f, 0.0f},
+      configuration_{configuration.gearset, configuration.type,
+                     configuration.brakeMode,
+                     configuration.currentLimitMilliamps,
+                     configuration.voltageCompensationMillivolts},
       leader_(0),
       followMode_(FollowMode::output),
       commandedVoltage_(0.0f),
       appliedVoltage_(0.0f),
-      deadbandMillivolts_(0.0f),
-      slewRate_(0.0f),
+      deadbandMillivolts_(configuration.deadbandMillivolts),
+      slewRate_(configuration.slewRateMillivoltsPerSecond),
       invertFollower_(false),
       configurationDirty_(true),
       registrationStatus_(Status::ok) {
   if (!validPort(signedPort_)) {
+    registrationStatus_ = Status::invalid_argument;
+    return;
+  }
+  if (!validMotorConfig(configuration)) {
     registrationStatus_ = Status::invalid_argument;
     return;
   }
@@ -63,15 +88,15 @@ Motor::~Motor() {
 }
 
 Status Motor::setVoltage(float millivolts) {
-  if (!finite(millivolts)) {
+  if (!detail::isFinite(millivolts)) {
     return Status::invalid_argument;
   }
   if (leader_ != 0) {
     return Status::unsupported;
   }
   commandedVoltage_ =
-      clamp(millivolts, -kMaximumVoltageMillivolts,
-            kMaximumVoltageMillivolts);
+      detail::clamp(millivolts, -config::kMaximumMotorVoltageMillivolts,
+                    config::kMaximumMotorVoltageMillivolts);
   return registrationStatus_;
 }
 
@@ -86,7 +111,7 @@ Status Motor::setBrakeMode(BrakeMode mode) {
 }
 
 Status Motor::setCurrentLimit(float milliamps) {
-  if (!finite(milliamps) || milliamps < 0.0f) {
+  if (!detail::isFinite(milliamps) || milliamps < 0.0f) {
     return Status::invalid_argument;
   }
   configuration_.currentLimitMilliamps = milliamps;
@@ -95,8 +120,8 @@ Status Motor::setCurrentLimit(float milliamps) {
 }
 
 Status Motor::setVoltageCompensation(float millivolts) {
-  if (!finite(millivolts) || millivolts < 0.0f ||
-      millivolts > kMaximumVoltageMillivolts) {
+  if (!detail::isFinite(millivolts) || millivolts < 0.0f ||
+      millivolts > config::kMaximumMotorVoltageMillivolts) {
     return Status::invalid_argument;
   }
   configuration_.voltageCompensationMillivolts = millivolts;
@@ -105,7 +130,7 @@ Status Motor::setVoltageCompensation(float millivolts) {
 }
 
 Status Motor::setDeadband(float millivolts) {
-  if (!finite(millivolts) || millivolts < 0.0f) {
+  if (!detail::isFinite(millivolts) || millivolts < 0.0f) {
     return Status::invalid_argument;
   }
   deadbandMillivolts_ = millivolts;
@@ -113,7 +138,8 @@ Status Motor::setDeadband(float millivolts) {
 }
 
 Status Motor::setSlewRate(float millivoltsPerSecond) {
-  if (!finite(millivoltsPerSecond) || millivoltsPerSecond < 0.0f) {
+  if (!detail::isFinite(millivoltsPerSecond) ||
+      millivoltsPerSecond < 0.0f) {
     return Status::invalid_argument;
   }
   slewRate_ = millivoltsPerSecond;
@@ -155,6 +181,9 @@ Status Motor::position(float* degrees) {
   if (degrees == 0) {
     return Status::invalid_argument;
   }
+  if (registrationStatus_ != Status::ok) {
+    return registrationStatus_;
+  }
   if (motorIO == 0) {
     return Status::not_configured;
   }
@@ -170,8 +199,11 @@ int8_t Motor::signedPort() const {
 }
 
 Status Motor::periodicUpdate(float dt) {
-  if (!finite(dt) || dt <= 0.0f) {
+  if (!detail::isFinite(dt) || dt <= 0.0f) {
     return Status::invalid_argument;
+  }
+  if (registrationStatus_ != Status::ok) {
+    return registrationStatus_;
   }
   float requested = commandedVoltage_;
   bool handled = false;
@@ -185,7 +217,16 @@ Status Motor::periodicUpdate(float dt) {
   if (handled) {
     commandedVoltage_ = requested;
   }
-  return applyVoltage(commandedVoltage_, dt);
+  float processedVoltage = 0.0f;
+  const Status processStatus =
+      processVoltage(commandedVoltage_, dt, &processedVoltage);
+  if (processStatus != Status::ok) {
+    return processStatus;
+  }
+  if (!detail::isFinite(processedVoltage)) {
+    return Status::invalid_argument;
+  }
+  return applyVoltage(processedVoltage, dt);
 }
 
 Status Motor::setFollowerSetpoint(float setpoint) {
@@ -198,7 +239,20 @@ bool Motor::followerSetpoint(float* setpoint) const {
   return false;
 }
 
+Status Motor::processVoltage(float requestedMillivolts, float dt,
+                             float* outputMillivolts) const {
+  if (outputMillivolts == 0 || !detail::isFinite(requestedMillivolts) ||
+      !detail::isFinite(dt) || dt <= 0.0f) {
+    return Status::invalid_argument;
+  }
+  *outputMillivolts = requestedMillivolts;
+  return Status::ok;
+}
+
 Status Motor::applyVoltage(float millivolts, float dt) {
+  if (registrationStatus_ != Status::ok) {
+    return registrationStatus_;
+  }
   if (motorIO == 0) {
     return Status::not_configured;
   }
@@ -213,16 +267,17 @@ Status Motor::applyVoltage(float millivolts, float dt) {
     }
     configurationDirty_ = false;
   }
-  if (absolute(millivolts) < deadbandMillivolts_) {
+  if (detail::absolute(millivolts) < deadbandMillivolts_) {
     millivolts = 0.0f;
   }
   if (slewRate_ > 0.0f) {
     const float maximumDelta = slewRate_ * dt;
-    millivolts = clamp(millivolts, appliedVoltage_ - maximumDelta,
-                       appliedVoltage_ + maximumDelta);
+    millivolts = detail::clamp(millivolts, appliedVoltage_ - maximumDelta,
+                               appliedVoltage_ + maximumDelta);
   }
-  millivolts = clamp(millivolts, -kMaximumVoltageMillivolts,
-                     kMaximumVoltageMillivolts);
+  millivolts =
+      detail::clamp(millivolts, -config::kMaximumMotorVoltageMillivolts,
+                    config::kMaximumMotorVoltageMillivolts);
   const Status status =
       motorIO->writeVoltage(motorIO->context, signedPort_, millivolts);
   if (status == Status::ok) {
@@ -256,8 +311,8 @@ Status Motor::updateFollower(float* voltage, bool* handled) {
 
 void Motor::setInternalVoltage(float millivolts) {
   commandedVoltage_ =
-      clamp(millivolts, -kMaximumVoltageMillivolts,
-            kMaximumVoltageMillivolts);
+      detail::clamp(millivolts, -config::kMaximumMotorVoltageMillivolts,
+                    config::kMaximumMotorVoltageMillivolts);
 }
 
 MotorGroup::MotorGroup()
@@ -300,7 +355,7 @@ uint8_t MotorGroup::size() const {
 }
 
 Status MotorGroup::periodicUpdate(float dt) {
-  if (!finite(dt) || dt <= 0.0f) {
+  if (!detail::isFinite(dt) || dt <= 0.0f) {
     return Status::invalid_argument;
   }
   return registrationStatus_;
@@ -308,38 +363,65 @@ Status MotorGroup::periodicUpdate(float dt) {
 
 ServoMotor::ServoMotor(int8_t signedPort, Gearset gearset, MotorType type,
                        const control::Gains& gains)
-    : Motor(signedPort, gearset, type),
-      controller_(gains),
-      targetLimiter_(1.0e30f),
-      requestedTarget_(0.0f),
-      minimumDegrees_(0.0f),
-      maximumDegrees_(0.0f),
+    : ServoMotor(signedPort, ServoConfig(gearset, type, gains)) {}
+
+ServoConfig::ServoConfig()
+    : ServoConfig(MotorConfig(), control::PidConfig()) {}
+
+ServoConfig::ServoConfig(const MotorConfig& configuredMotor,
+                         const control::PidConfig& configuredController)
+    : motor(configuredMotor),
+      controller(configuredController),
+      moveRateDegreesPerSecond(1.0e30f),
+      softLimitsEnabled(false),
+      minimumDegrees(0.0f),
+      maximumDegrees(0.0f) {}
+
+ServoConfig::ServoConfig(Gearset gearset, MotorType type,
+                         const control::Gains& gains)
+    : ServoConfig(MotorConfig(gearset, type), control::PidConfig(gains)) {}
+
+ServoMotor::ServoMotor(int8_t signedPort, const ServoConfig& configuration)
+    : Motor(signedPort, configuration.motor),
+      controller_(configuration.controller),
+      targetLimiter_(configuration.moveRateDegreesPerSecond),
+      requestedTarget_(configuration.softLimitsEnabled &&
+                               detail::validRange(
+                                   configuration.minimumDegrees,
+                                   configuration.maximumDegrees)
+                           ? detail::clamp(0.0f, configuration.minimumDegrees,
+                                          configuration.maximumDegrees)
+                           : 0.0f),
+      minimumDegrees_(configuration.minimumDegrees),
+      maximumDegrees_(configuration.maximumDegrees),
       measuredPosition_(0.0f),
-      softLimitsEnabled_(false),
+      softLimitsEnabled_(configuration.softLimitsEnabled),
       hasMeasuredPosition_(false),
       controllerStatus_(Status::ok) {}
 
 Status ServoMotor::setTargetPosition(float degrees) {
-  if (!finite(degrees)) {
+  if (!detail::isFinite(degrees)) {
     return Status::invalid_argument;
   }
-  if (softLimitsEnabled_ &&
-      (degrees < minimumDegrees_ || degrees > maximumDegrees_)) {
-    return Status::invalid_argument;
+  if (softLimitsEnabled_) {
+    if (!detail::validRange(minimumDegrees_, maximumDegrees_) ||
+        degrees < minimumDegrees_ || degrees > maximumDegrees_) {
+      return Status::invalid_argument;
+    }
   }
   requestedTarget_ = degrees;
   return Status::ok;
 }
 
 Status ServoMotor::setSoftLimits(float minimumDegrees, float maximumDegrees) {
-  if (!finite(minimumDegrees) || !finite(maximumDegrees) ||
-      minimumDegrees >= maximumDegrees) {
+  if (!detail::validRange(minimumDegrees, maximumDegrees)) {
     return Status::invalid_argument;
   }
   minimumDegrees_ = minimumDegrees;
   maximumDegrees_ = maximumDegrees;
   softLimitsEnabled_ = true;
-  requestedTarget_ = clamp(requestedTarget_, minimumDegrees_, maximumDegrees_);
+  requestedTarget_ =
+      detail::clamp(requestedTarget_, minimumDegrees_, maximumDegrees_);
   return Status::ok;
 }
 
@@ -379,7 +461,11 @@ float ServoMotor::targetPosition() const {
 }
 
 Status ServoMotor::periodicUpdate(float dt) {
-  if (!finite(dt) || dt <= 0.0f) {
+  if (!detail::isFinite(dt) || dt <= 0.0f) {
+    return Status::invalid_argument;
+  }
+  if (softLimitsEnabled_ &&
+      !detail::validRange(minimumDegrees_, maximumDegrees_)) {
     return Status::invalid_argument;
   }
   float followerVoltage = commandedVoltage();
@@ -411,7 +497,16 @@ Status ServoMotor::periodicUpdate(float dt) {
     return controllerStatus_;
   }
   setInternalVoltage(output);
-  return applyVoltage(commandedVoltage(), dt);
+  float processedVoltage = 0.0f;
+  const Status processStatus =
+      processVoltage(commandedVoltage(), dt, &processedVoltage);
+  if (processStatus != Status::ok) {
+    return processStatus;
+  }
+  if (!detail::isFinite(processedVoltage)) {
+    return Status::invalid_argument;
+  }
+  return applyVoltage(processedVoltage, dt);
 }
 
 Status ServoMotor::setFollowerSetpoint(float setpoint) {

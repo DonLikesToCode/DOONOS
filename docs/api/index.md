@@ -1,44 +1,36 @@
-# DOONOS API reference
+# API reference
 
-## include
-
-include `doonos.h` to expose the public headers:
+Include `doonos.h` to access the public API:
 
 ```cpp
 #include "doonos.h"
 ```
 
-The umbrella header includes the input, motor, PID, runtime, sensor,
-simulation, status, telemetry, three-wire, and VEXos declarations.
+| Module | What it provides |
+| --- | --- |
+| [PID and control](pid.md) | PID, feedforward, slew limiting, and debouncing |
+| [Motors](motors.md) | Motors, motor groups, and closed-loop servos |
+| [3-wire and triggers](three-wire.md) | ADI I/O, solenoids, switches, encoders, and button events |
+| [Sensors and peripherals](sensors.md) | Smart sensors, controllers, and radio link |
+| [Telemetry and simulation](telemetry.md) | Samples, replay, gain updates, simulated I/O, and diagnostics |
+| [Runtime and scheduler](runtime.md) | Periodic tasks, scheduler, and runtime hooks |
+| [Status values](status.md) | Results returned by public operations |
 
-## namespaces
+## Device setup
 
-- `doonos` contains status values, the periodic task, scheduler, runtime, and
-  trigger APIs.
-- `doonos::control` contains PID and signal utility classes.
-- `doonos::hardware` contains motor, 3-wire, smart sensor, controller, and radio
-  APIs.
-- `doonos::simulation` contains host-backed callback tables and diagnostics.
-- `doonos::telemetry` contains callback-based recording and replay APIs.
-- `doonos::vexos` contains firmware constants.
+Hardware APIs use callback tables. Install the relevant table during
+application setup, then construct and use the typed wrapper:
 
-## API pages
+```cpp compile
+doonos::hardware::MotorIO io = {
+    &device, configureMotor, writeMotorVoltage, readMotorPosition};
+doonos::hardware::installMotorIO(&io);
 
-- [status](status.md)
-- [runtime and scheduler](runtime.md)
-- [PID and utilities](pid.md)
-- [motors](motor.md)
-- [3-wire devices and triggers](three-wire.md)
-- [smart sensors and radio](sensors.md)
-- [implementation boundaries](boundaries.md)
+doonos::hardware::Motor motor(
+    1, doonos::hardware::Gearset::green,
+    doonos::hardware::MotorType::standard_11w);
+motor.setVoltage(5000.0f);
+```
 
-## support boundary
-
-The classes in these pages are implemented frontends. They do not establish
-hardware support. Device operations are delivered through injected C callback
-tables. There is no concrete VEXos jump-table adapter, startup implementation,
-loadable program image, or completed Brain deployment flow.
-
-No DOONOS image has been loaded or run on a V5 Brain. Constructor and method
-results should be verified against callback behavior and are not assumptions
-about VEX hardware.
+Each subsystem has its own callback type. The callbacks receive an application
+context pointer and return `doonos::Status`.

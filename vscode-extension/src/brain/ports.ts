@@ -1,21 +1,14 @@
 import { SerialPort } from "serialport";
-
-const candidatePrefix = "candidate (unverified): ";
+import {
+  candidatePortPatterns,
+  candidatePortPrefix,
+} from "../config";
 
 export function isCandidatePath(
   path: string,
   platform: NodeJS.Platform = process.platform,
 ): boolean {
-  switch (platform) {
-    case "darwin":
-      return /^\/dev\/cu\.usbmodem/i.test(path);
-    case "win32":
-      return /^COM\d+$/i.test(path);
-    case "linux":
-      return /^\/dev\/ttyACM\d+$/i.test(path);
-    default:
-      return false;
-  }
+  return candidatePortPatterns[platform]?.test(path) ?? false;
 }
 
 export function filterCandidatePaths(
@@ -25,7 +18,7 @@ export function filterCandidatePaths(
   return paths
     .filter((path) => isCandidatePath(path, platform))
     .sort()
-    .map((path) => `${candidatePrefix}${path}`);
+    .map((path) => `${candidatePortPrefix}${path}`);
 }
 
 export async function detectBrainPorts(): Promise<string[]> {
@@ -34,7 +27,7 @@ export async function detectBrainPorts(): Promise<string[]> {
 }
 
 export function candidatePortPath(candidate: string): string | undefined {
-  return candidate.startsWith(candidatePrefix)
-    ? candidate.slice(candidatePrefix.length)
+  return candidate.startsWith(candidatePortPrefix)
+    ? candidate.slice(candidatePortPrefix.length)
     : undefined;
 }

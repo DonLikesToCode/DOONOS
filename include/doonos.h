@@ -1,5 +1,10 @@
 #pragma once
 
+#include "doonos/config.hpp"
+#include "doonos/hal/motor.hpp"
+#include "doonos/hal/sensor.hpp"
+#include "doonos/hal/system.hpp"
+#include "doonos/hal/three_wire.hpp"
 #include "doonos/input.hpp"
 #include "doonos/motor.hpp"
 #include "doonos/pid.hpp"

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "doonos/config.hpp"
+#include "doonos/hal/three_wire.hpp"
 #include "doonos/input.hpp"
 #include "doonos/runtime.hpp"
 
@@ -8,14 +10,7 @@
 namespace doonos {
 namespace hardware {
 
-struct ThreeWireIO {
-  void* context;
-  Status (*readDigital)(void* context, char port, bool* value);
-  Status (*writeDigital)(void* context, char port, bool value);
-  Status (*readAnalog)(void* context, char port, int32_t* value);
-  Status (*readEncoder)(void* context, char portA, char portB,
-                        int32_t* counts);
-};
+using ThreeWireIO = hal::ThreeWireIO;
 
 Status installThreeWireIO(const ThreeWireIO* io);
 
@@ -70,7 +65,9 @@ class QuadratureEncoder {
 
 class Solenoid : public PeriodicTask {
  public:
-  explicit Solenoid(char port, float debounceSeconds = 0.02f);
+  explicit Solenoid(char port,
+                    float debounceSeconds =
+                        config::kDefaultSolenoidDebounceSeconds);
   ~Solenoid() override;
 
   Status set(bool extended);

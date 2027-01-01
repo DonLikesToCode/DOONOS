@@ -1,85 +1,68 @@
-# getting started
+# Getting started
 
-## prerequisites
-
-The host-side code currently requires a C++17 compiler. The Makefile uses `c++` through `CXX` for host tests.
-
-ARM object builds require a Clang target configured with `ARM_CXX`. The repository does not include a linker script or startup implementation.
-
-## build host tests
-
-From `DOONOS-dev`:
-
-```sh
-make host-test
-```
-
-This builds and runs the PID, motor, 3-wire, and sensor test executables under `out/`.
-
-## build ARM objects
-
-```sh
-make arm-objects
-```
-
-The default target compiles the source files and `example_robot.cpp` as ARM relocatable `.o` files under `out/arm/`. This step does not link them or produce a final `.bin`.
-
-The C++ sources are also relocatable to the host for tests. No source is directly evidence that VEXos will load or execute it.
-
-## use injectable I/O
-
-Include the umbrella header:
+DOONOS projects use a single umbrella include for robot control APIs:
 
 ```cpp
 #include "doonos.h"
 ```
 
-Before constructing or using hardware wrappers, install the relevant I/O tables. For example, motors require `MotorIO`, 3-wire devices require `ThreeWireIO`, and smart sensors require `SensorIO`.
+The public interfaces live in the `doonos`, `doonos::control`,
+`doonos::hardware`, `doonos::simulation`, and `doonos::telemetry` namespaces.
 
-The callbacks are owned by the application. DOONOS does not yet provide a concrete VEXos implementation for those tables.
+## Requirements
 
-## example
+- A C++17 host compiler for native tests
+- Clang with the ARM target used by the project Makefile for object builds
+- GNU Make
 
-`example_robot.cpp` demonstrates an application flow:
+## Build and test
 
-1. install motor, 3-wire, sensor, controller, and radio callback tables
-2. construct motors and other wrappers
-3. configure controllers and sensors
-4. configure runtime hooks
-5. call `runBackgroundLoop()`
-
-`runBackgroundLoop()` is a generic cooperative loop driven by application hooks. It is not an automatic VEXos loop or a verified firmware entry point.
-
-## deployment boundary
-
-Do not use `make upload` or a supplied binary until a valid DOONOS image and ABI have been verified on hardware. The target intentionally refuses upload unless `DOONOS_ABI_VALIDATED=1`, `BIN` exists, and `SLOT` is 1–8. These checks do not themselves validate the image or ABI.
-
-## telemetry and tuning
-
-Telemetry is implemented in `src/telemetry.cpp` and declared in
-`include/doonos/telemetry.hpp`. Host simulation is implemented in
-`src/simulation.cpp`. Both are host-side and callback-based; no dedicated tests
-are present.
-The D1,S sample and D1,G gain records are documented in
-[Telemetry and replay](TELEMETRY.md) and
-[PID tuning, simulation, and diagnostics](TUNING-SIMULATION.md).
-
-Those plans do not add an SD-card adapter, serial protocol, VEXos adapter,
-trajectory planner, or path-planning API.
-
-## VS Code extension tests
-
-The extension's host-side tests cover OS-specific serial path candidates,
-D1,S/D1,G validation and scaling, slot status, compiler diagnostics, the guarded
-upload invocation, and generated project files. Run them with:
+From the repository root, run:
 
 ```sh
-cd vscode-extension
-npm install
-npm test
-npm run check
+make test
+make build
 ```
 
-These tests use mocks and local files; they do not identify a Brain, verify a
-serial protocol, validate the firmware ABI, or test an upload on hardware. The
-project Makefile build produces relocatable object files, not a `.bin` image.
+`make test` builds and runs the host test runner. `make build` compiles the
+library and example into ARM relocatable object files under `out/arm/`.
+
+## Write a control loop
+
+Start with control math that does not depend on a device backend:
+
+```cpp
+const doonos::control::Gains gains =
+    {2.0f, 0.0f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+doonos::control::PIDController controller(gains);
+controller.setOutputRange(-12.0f, 12.0f);
+controller.setTolerance(1.0f, 2.0f);
+
+float output = 0.0f;
+doonos::Status status =
+    controller.calculate(90.0f, 20.0f, 0.010f, 0.0f, 0.0f, 0.0f,
+                         &output);
+```
+
+For a motor or sensor, install its callback table before constructing and
+using wrappers. The callbacks connect the public API to the application's
+device and runtime layer:
+
+```cpp compile
+doonos::hardware::MotorIO motorIO = {
+    &device, configureMotor, writeMotorVoltage, readMotorPosition};
+doonos::Status status = doonos::hardware::installMotorIO(&motorIO);
+```
+
+## Build outputs
+
+The Makefile provides host tests and ARM relocatable object builds. The ARM
+target emits `.o` files; linking an executable image is a separate toolchain
+step.
+
+## Next steps
+
+- Configure a [motor or servo](api/motors.md).
+- Add [triggers and 3-wire devices](api/three-wire.md).
+- Explore [sensor and controller APIs](api/sensors.md).
+- Read about [runtime scheduling](api/runtime.md) and [simulation](api/telemetry.md).

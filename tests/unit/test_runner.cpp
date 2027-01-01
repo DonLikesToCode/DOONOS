@@ -51,6 +51,57 @@ struct HostState {
   uint8_t triggerActions;
 };
 
+struct RuntimeTestState {
+  uint32_t now;
+  uint8_t runningChecks;
+  uint8_t yields;
+  uint8_t idleCalls;
+  doonos::Status idleReason;
+};
+
+uint32_t runtimeNow(void* context) {
+  return static_cast<RuntimeTestState*>(context)->now;
+}
+
+bool runtimeShouldRun(void* context) {
+  RuntimeTestState* state = static_cast<RuntimeTestState*>(context);
+  return state->runningChecks++ == 0;
+}
+
+Status runtimeYield(void* context, uint32_t periodMilliseconds) {
+  RuntimeTestState* state = static_cast<RuntimeTestState*>(context);
+  if (periodMilliseconds != 10) {
+    return Status::invalid_argument;
+  }
+  ++state->yields;
+  state->now += periodMilliseconds;
+  return Status::ok;
+}
+
+Status runtimeSafeIdle(void* context, Status reason) {
+  RuntimeTestState* state = static_cast<RuntimeTestState*>(context);
+  ++state->idleCalls;
+  state->idleReason = reason;
+  return Status::ok;
+}
+
+class RuntimeCheckpointTask : public doonos::PeriodicTask {
+ public:
+  RuntimeCheckpointTask(RuntimeTestState* state, uint32_t elapsed,
+                        bool checkpoint)
+      : state_(state), elapsed_(elapsed), checkpoint_(checkpoint) {}
+
+  Status periodicUpdate(float) {
+    state_->now += elapsed_;
+    return checkpoint_ ? doonos::runtimeCheckpoint() : Status::ok;
+  }
+
+ private:
+  RuntimeTestState* state_;
+  uint32_t elapsed_;
+  bool checkpoint_;
+};
+
 uint8_t motorIndex(int8_t port) {
   return static_cast<uint8_t>(port < 0 ? -port : port);
 }
@@ -328,6 +379,19 @@ int testMotorGroupServoFollower(HostState* state) {
   const MotorIO io = {state, configureMotor, writeMotor, readMotor};
   CHECK(hardware::installMotorIO(&io) == Status::ok);
   {
+    hardware::Motor invalid(22, hardware::Gearset::green,
+                            hardware::MotorType::standard_11w);
+    const uint16_t readsBefore = state->motorReads;
+    const uint16_t configuresBefore = state->motorConfigures;
+    const uint16_t writesBefore = state->motorWrites;
+    float position = 0.0f;
+    CHECK(invalid.position(&position) == Status::invalid_argument);
+    CHECK(invalid.periodicUpdate(0.01f) == Status::invalid_argument);
+    CHECK(state->motorReads == readsBefore);
+    CHECK(state->motorConfigures == configuresBefore);
+    CHECK(state->motorWrites == writesBefore);
+  }
+  {
     hardware::Motor leader(1, hardware::Gearset::green,
                            hardware::MotorType::standard_11w);
     hardware::Motor follower(-2, hardware::Gearset::green,
@@ -393,6 +457,8 @@ int testThreeWireAndTriggers(HostState* state) {
   bool value = false;
   CHECK(digital.read(&value) == Status::ok && value);
   CHECK(digital.read(0) == Status::invalid_argument);
+  CHECK(hardware::DigitalInput('I').read(&value) ==
+        Status::invalid_argument);
   hardware::AnalogInput analog('C');
   int32_t analogValue = 0;
   CHECK(analog.read(&analogValue) == Status::ok && analogValue == 512);
@@ -463,6 +529,13 @@ int testSensorsControllerRadio(HostState* state) {
   CHECK(hardware::installSensorIO(&sensorIO) == Status::ok);
   CHECK(hardware::installControllerIO(&controllerIO) == Status::ok);
   CHECK(hardware::installRadioLinkIO(&radioIO) == Status::ok);
+  {
+    hardware::InertialSensor invalidInertial(22);
+    float heading = 0.0f;
+    const uint16_t readsBefore = state->sensorReads;
+    CHECK(invalidInertial.heading(&heading) == Status::invalid_argument);
+    CHECK(state->sensorReads == readsBefore);
+  }
   {
     hardware::InertialSensor inertial(8);
     CHECK(inertial.setContinuousInput(0.0f, 360.0f) == Status::ok);
@@ -642,6 +715,40 @@ int testReadOnlyDiagnostics(HostState* state) {
   return 0;
 }
 
+int testRuntimeCheckpoints() {
+  using namespace doonos;
+  RuntimeTestState state = {};
+  RuntimeHooks hooks = {&state, runtimeShouldRun, runtimeYield, runtimeNow,
+                        runtimeSafeIdle};
+  RuntimeHooks incompleteHooks = {&state, runtimeShouldRun, runtimeYield,
+                                  runtimeNow, 0};
+  CHECK(configureRuntime(incompleteHooks) == Status::invalid_argument);
+  CHECK(configureRuntime(hooks) == Status::ok);
+  {
+    RuntimeCheckpointTask task(&state, kRuntimeCheckpointLimitMilliseconds,
+                               true);
+    CHECK(scheduler().registerTask(&task) == Status::ok);
+    CHECK(runBackgroundLoop() == Status::ok);
+    scheduler().unregisterTask(&task);
+  }
+  CHECK(state.yields == 2);
+  CHECK(state.idleCalls == 1 && state.idleReason == Status::ok);
+
+  state = RuntimeTestState();
+  CHECK(configureRuntime(hooks) == Status::ok);
+  {
+    RuntimeCheckpointTask task(&state,
+                               kRuntimeCheckpointLimitMilliseconds + 1,
+                               false);
+    CHECK(scheduler().registerTask(&task) == Status::ok);
+    CHECK(runBackgroundLoop() == Status::device_error);
+    scheduler().unregisterTask(&task);
+  }
+  CHECK(state.yields == 0);
+  CHECK(state.idleCalls == 1 && state.idleReason == Status::device_error);
+  return 0;
+}
+
 int main() {
   HostState state = {};
   state.storagePresent = true;
@@ -669,5 +776,9 @@ int main() {
   if (result != 0) {
     return result;
   }
-  return testReadOnlyDiagnostics(&state);
+  result = testReadOnlyDiagnostics(&state);
+  if (result != 0) {
+    return result;
+  }
+  return testRuntimeCheckpoints();
 }

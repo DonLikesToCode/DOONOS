@@ -1,6 +1,6 @@
 const sampleFieldCount = 14;
-const gainNames = ["kP", "kI", "kD", "kF", "kS", "kV", "kA", "kG"] as const;
-const gainScale = 1_000_000;
+export const gainNames = ["kP", "kI", "kD", "kF", "kS", "kV", "kA", "kG"] as const;
+export const gainScale = 1_000_000;
 const minimumMotorId = -32_768;
 const maximumMotorId = 32_767;
 const minimumSignedInteger = -2_147_483_648;

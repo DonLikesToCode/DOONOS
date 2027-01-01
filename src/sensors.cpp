@@ -1,5 +1,7 @@
 #include "doonos/sensors.hpp"
 
+#include "doonos/detail/helpers.hpp"
+
 namespace doonos {
 namespace hardware {
 namespace {
@@ -7,18 +9,6 @@ namespace {
 const SensorIO* sensorIO = 0;
 const ControllerIO* controllerIO = 0;
 const RadioLinkIO* radioLinkIO = 0;
-
-bool finite(float value) {
-  return __builtin_isfinite(value);
-}
-
-bool validSmartPort(int8_t port) {
-  return port >= 1 && port <= 21;
-}
-
-bool validController(uint8_t id) {
-  return id == 1 || id == 2;
-}
 
 }
 
@@ -44,7 +34,7 @@ SmartSensor::SmartSensor(int8_t port, SensorKind kind,
       continuous_(false),
       hasFilteredValue_(false),
       registrationStatus_(Status::ok) {
-  if (!validSmartPort(port_)) {
+  if (!detail::validSmartPort(port_)) {
     registrationStatus_ = Status::invalid_argument;
   } else {
     registrationStatus_ = scheduler().registerTask(this);
@@ -73,11 +63,19 @@ Status SmartSensor::read(SensorProperty property, float* value,
   if (status != Status::ok) {
     return status;
   }
-  *value = property == primaryProperty_ ? transform(raw) : raw;
+  const float transformed =
+      property == primaryProperty_ ? transform(raw) : raw;
+  if (!detail::isFinite(transformed)) {
+    return Status::device_error;
+  }
+  *value = transformed;
   return Status::ok;
 }
 
 Status SmartSensor::zero() {
+  if (registrationStatus_ != Status::ok) {
+    return registrationStatus_;
+  }
   float raw = 0.0f;
   const Status status = readRaw(primaryProperty_, 0, &raw);
   if (status != Status::ok) {
@@ -89,7 +87,7 @@ Status SmartSensor::zero() {
 }
 
 Status SmartSensor::setOffset(float offset) {
-  if (!finite(offset)) {
+  if (!detail::isFinite(offset)) {
     return Status::invalid_argument;
   }
   offset_ = offset;
@@ -104,7 +102,7 @@ Status SmartSensor::setInverted(bool inverted) {
 }
 
 Status SmartSensor::setContinuousInput(float minimum, float maximum) {
-  if (!finite(minimum) || !finite(maximum) || minimum >= maximum) {
+  if (!detail::validRange(minimum, maximum)) {
     return Status::invalid_argument;
   }
   continuousMinimum_ = minimum;
@@ -121,7 +119,7 @@ Status SmartSensor::disableContinuousInput() {
 }
 
 Status SmartSensor::setFilterAlpha(float alpha) {
-  if (!finite(alpha) || alpha < 0.0f || alpha > 1.0f) {
+  if (!detail::isFinite(alpha) || alpha < 0.0f || alpha > 1.0f) {
     return Status::invalid_argument;
   }
   filterAlpha_ = alpha;
@@ -130,6 +128,9 @@ Status SmartSensor::setFilterAlpha(float alpha) {
 }
 
 Status SmartSensor::calibrate() {
+  if (registrationStatus_ != Status::ok) {
+    return registrationStatus_;
+  }
   if (sensorIO == 0) {
     return Status::not_configured;
   }
@@ -140,7 +141,7 @@ Status SmartSensor::calibrate() {
 }
 
 Status SmartSensor::periodicUpdate(float dt) {
-  if (!finite(dt) || dt <= 0.0f) {
+  if (!detail::isFinite(dt) || dt <= 0.0f) {
     return Status::invalid_argument;
   }
   if (registrationStatus_ != Status::ok) {
@@ -155,11 +156,23 @@ Status SmartSensor::periodicUpdate(float dt) {
     return status;
   }
   const float transformed = transform(raw);
+  if (!detail::isFinite(transformed)) {
+    return Status::device_error;
+  }
   if (!hasFilteredValue_) {
     filteredValue_ = transformed;
     hasFilteredValue_ = true;
   } else {
-    filteredValue_ += filterAlpha_ * (transformed - filteredValue_);
+    float filtered = 0.0f;
+    const Status filterStatus =
+        filterValue(filteredValue_, transformed, filterAlpha_, &filtered);
+    if (filterStatus != Status::ok) {
+      return filterStatus;
+    }
+    if (!detail::isFinite(filtered)) {
+      return Status::device_error;
+    }
+    filteredValue_ = filtered;
   }
   return Status::ok;
 }
@@ -182,7 +195,7 @@ Status SmartSensor::readRaw(SensorProperty property, uint8_t objectIndex,
   if (status != Status::ok) {
     return status;
   }
-  return finite(*value) ? Status::ok : Status::device_error;
+  return detail::isFinite(*value) ? Status::ok : Status::device_error;
 }
 
 float SmartSensor::transform(float value) const {
@@ -192,18 +205,20 @@ float SmartSensor::transform(float value) const {
   }
   if (continuous_) {
     const float range = continuousMaximum_ - continuousMinimum_;
-    const float halfRange = range * 0.5f;
-    while (value > continuousMaximum_) {
-      value -= range;
-    }
-    while (value < continuousMinimum_) {
-      value += range;
-    }
-    if (value > continuousMinimum_ + halfRange) {
-      value -= range;
-    }
+    value = detail::wrapAngle(value, continuousMinimum_, range);
   }
   return value;
+}
+
+Status SmartSensor::filterValue(float previous, float input, float alpha,
+                                float* filtered) const {
+  if (filtered == 0 || !detail::isFinite(previous) ||
+      !detail::isFinite(input) || !detail::isFinite(alpha) || alpha < 0.0f ||
+      alpha > 1.0f) {
+    return Status::invalid_argument;
+  }
+  *filtered = previous + alpha * (input - previous);
+  return Status::ok;
 }
 
 InertialSensor::InertialSensor(int8_t port)
@@ -330,7 +345,7 @@ Controller::Controller(uint8_t id)
       id_(id) {}
 
 Status Controller::axis(ControllerAxis axis, float* value) const {
-  if (!validController(id_) || value == 0) {
+  if (!detail::validController(id_) || value == 0) {
     return Status::invalid_argument;
   }
   if (controllerIO == 0) {
@@ -340,7 +355,7 @@ Status Controller::axis(ControllerAxis axis, float* value) const {
 }
 
 Status Controller::rumble(const char* pattern) const {
-  if (!validController(id_) || pattern == 0) {
+  if (!detail::validController(id_) || pattern == 0) {
     return Status::invalid_argument;
   }
   if (controllerIO == 0 || controllerIO->rumble == 0) {
@@ -350,7 +365,7 @@ Status Controller::rumble(const char* pattern) const {
 }
 
 Status Controller::connected(bool* value) const {
-  if (!validController(id_) || value == 0) {
+  if (!detail::validController(id_) || value == 0) {
     return Status::invalid_argument;
   }
   if (controllerIO == 0 || controllerIO->connected == 0) {

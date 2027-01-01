@@ -1,8 +1,8 @@
-# Status
+# Status values
+
+Public operations return `doonos::Status`:
 
 ```cpp
-namespace doonos {
-
 enum class Status : uint8_t {
   ok,
   invalid_argument,
@@ -11,21 +11,16 @@ enum class Status : uint8_t {
   capacity_exceeded,
   device_error
 };
-
-}
 ```
 
-## values
-
-| value | meaning |
+| Value | Meaning |
 | --- | --- |
-| `Status::ok` | operation completed successfully |
-| `Status::invalid_argument` | null pointer, invalid port, out-of-range value, or invalid configuration |
-| `Status::not_configured` | no I/O backend or required callback was installed |
-| `Status::unsupported` | valid request has no implementation in the current backend or frontend |
-| `Status::capacity_exceeded` | a fixed scheduler or motor-group slot limit was reached |
-| `Status::device_error` | a callback or device returned a non-finite smart-sensor value |
+| `ok` | The operation completed |
+| `invalid_argument` | A pointer, port, value, or configuration is invalid |
+| `not_configured` | A required callback or resource is not installed |
+| `unsupported` | The selected operation is not provided by the configured API |
+| `capacity_exceeded` | A fixed-size task, motor, or record limit was reached |
+| `device_error` | A device callback returned an invalid value or runtime check failed |
 
-Status is returned by public operations that communicate with the backend or
-validate configuration. Boolean accessors and scalar getter methods do not
-return status.
+Check each status-returning operation before using its output. Boolean and
+scalar accessors return values directly.

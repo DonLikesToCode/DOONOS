@@ -1,25 +1,12 @@
 #include "doonos/simulation.hpp"
 
+#include "doonos/detail/helpers.hpp"
+
 namespace doonos {
 namespace simulation {
 namespace {
 
-const float kMaximumVoltageMillivolts = 12000.0f;
 const float kMaximumMotorDegreesPerSecond = 360.0f;
-
-bool finite(float value) {
-  return __builtin_isfinite(value);
-}
-
-float clamp(float value, float minimum, float maximum) {
-  if (value < minimum) {
-    return minimum;
-  }
-  if (value > maximum) {
-    return maximum;
-  }
-  return value;
-}
 
 void clearReport(DiagnosticReport* report) {
   if (report == 0) {
@@ -97,21 +84,22 @@ Simulation::Simulation()
       encoderValues_{} {}
 
 Status Simulation::step(float dt) {
-  if (!finite(dt) || dt <= 0.0f) {
+  if (!detail::isFinite(dt) || dt <= 0.0f) {
     return Status::invalid_argument;
   }
   for (uint8_t i = 0; i < kMaxMotorPorts; ++i) {
-    const float normalized = clamp(motorVoltages_[i],
-                                    -kMaximumVoltageMillivolts,
-                                    kMaximumVoltageMillivolts) /
-                             kMaximumVoltageMillivolts;
+    const float normalized =
+        detail::clamp(motorVoltages_[i],
+                      -config::kMaximumMotorVoltageMillivolts,
+                      config::kMaximumMotorVoltageMillivolts) /
+        config::kMaximumMotorVoltageMillivolts;
     motorPositions_[i] += normalized * kMaximumMotorDegreesPerSecond * dt;
   }
   return Status::ok;
 }
 
 Status Simulation::setMotorPosition(int8_t signedPort, float degrees) {
-  if (!validMotorPort(signedPort) || !finite(degrees)) {
+  if (!validMotorPort(signedPort) || !detail::isFinite(degrees)) {
     return Status::invalid_argument;
   }
   motorPositions_[motorIndex(signedPort)] =
@@ -140,7 +128,8 @@ Status Simulation::motorVoltage(int8_t signedPort,
 Status Simulation::setSensorValue(int8_t port, SensorKind kind,
                                   SensorProperty property,
                                   uint8_t objectIndex, float value) {
-  if (!validSmartPort(port) || !validProperty(property) || !finite(value)) {
+  if (!validSmartPort(port) || !validProperty(property) ||
+      !detail::isFinite(value)) {
     return Status::invalid_argument;
   }
   (void)kind;
@@ -276,7 +265,7 @@ Status Simulation::motorReadPosition(void* context, int8_t signedPort,
 Status Simulation::motorWriteVoltage(void* context, int8_t signedPort,
                                      float millivolts) {
   Simulation* simulation = static_cast<Simulation*>(context);
-  if (simulation == 0 || !finite(millivolts)) {
+  if (simulation == 0 || !detail::isFinite(millivolts)) {
     return Status::invalid_argument;
   }
   if (!validMotorPort(signedPort)) {
@@ -284,8 +273,9 @@ Status Simulation::motorWriteVoltage(void* context, int8_t signedPort,
   }
   const float direction = signedPort < 0 ? -1.0f : 1.0f;
   simulation->motorVoltages_[motorIndex(signedPort)] =
-      direction * clamp(millivolts, -kMaximumVoltageMillivolts,
-                        kMaximumVoltageMillivolts);
+      direction * detail::clamp(
+                      millivolts, -config::kMaximumMotorVoltageMillivolts,
+                      config::kMaximumMotorVoltageMillivolts);
   return Status::ok;
 }
 
@@ -366,15 +356,15 @@ Status Simulation::threeWireReadEncoder(void* context, char portA, char portB,
 }
 
 bool Simulation::validMotorPort(int8_t signedPort) {
-  return signedPort != 0 && signedPort >= -21 && signedPort <= 21;
+  return detail::validMotorPort(signedPort);
 }
 
 bool Simulation::validSmartPort(int8_t port) {
-  return port >= 1 && port <= 21;
+  return detail::validSmartPort(port);
 }
 
 bool Simulation::validThreeWirePort(char port) {
-  return port >= 'A' && port <= 'H';
+  return detail::validThreeWirePort(port);
 }
 
 bool Simulation::validProperty(SensorProperty property) {
@@ -419,7 +409,7 @@ Status diagnoseMotorIO(const MotorIO* io, int8_t signedPort,
   if (report == 0) {
     return Status::invalid_argument;
   }
-  if (signedPort == 0 || signedPort < -21 || signedPort > 21) {
+  if (!detail::validMotorPort(signedPort)) {
     return Status::invalid_argument;
   }
   if (io == 0) {
@@ -472,7 +462,7 @@ Status diagnoseSensorIO(const SensorIO* io, int8_t port,
   if (report == 0) {
     return Status::invalid_argument;
   }
-  if (port < 1 || port > 21) {
+  if (!detail::validSmartPort(port)) {
     return Status::invalid_argument;
   }
   if (io == 0) {
@@ -506,7 +496,7 @@ Status diagnoseSensorIO(const SensorIO* io, int8_t port,
   if (report == 0) {
     return Status::invalid_argument;
   }
-  if (port < 1 || port > 21) {
+  if (!detail::validSmartPort(port)) {
     return Status::invalid_argument;
   }
   if (io == 0) {

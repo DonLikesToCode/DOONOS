@@ -74,6 +74,9 @@ int main() {
   CHECK(digital.read(&value) == Status::ok);
   CHECK(value);
   CHECK(digital.read(0) == Status::invalid_argument);
+  CHECK(DigitalInput('Z').read(&value) == Status::invalid_argument);
+  CHECK(DigitalOutput('A').set(true) == Status::ok);
+  CHECK(DigitalOutput('I').set(true) == Status::invalid_argument);
 
   AnalogInput analog('C');
   int32_t analogValue = 0;
