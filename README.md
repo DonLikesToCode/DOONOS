@@ -24,3 +24,9 @@ object files into `out/arm/`.
   telemetry APIs.
 - `src/` contains the C++ implementations.
 - `docs/` contains the user guide and API reference.
+
+# TODOS
+
+- Add brain emulator
+- Add more motor archetypes
+- Test VS Code extension and verify compatability with VEX V5 Brain
