@@ -69,8 +69,16 @@ void PIDController::reset() {
   initialized_ = false;
 }
 
-void PIDController::setGains(const Gains& gains) {
+Status PIDController::setGains(const Gains& gains) {
+  if (!validGains(gains)) {
+    return Status::invalid_argument;
+  }
   gains_ = gains;
+  return Status::ok;
+}
+
+const Gains& PIDController::gains() const {
+  return gains_;
 }
 
 Status PIDController::setOutputRange(float minimum, float maximum) {

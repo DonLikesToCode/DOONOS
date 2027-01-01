@@ -118,6 +118,9 @@ class ServoMotor : public Motor {
   Status setSoftLimits(float minimumDegrees, float maximumDegrees);
   Status setMoveRate(float degreesPerSecond);
   Status setControllerTolerance(float position, float velocity);
+  Status setControllerGains(const control::Gains& gains);
+  const control::Gains& controllerGains() const;
+  Status measuredPosition(float* degrees) const;
   bool atTarget() const;
   float targetPosition() const;
   Status periodicUpdate(float dt) override;
@@ -132,7 +135,9 @@ class ServoMotor : public Motor {
   float requestedTarget_;
   float minimumDegrees_;
   float maximumDegrees_;
+  float measuredPosition_;
   bool softLimitsEnabled_;
+  bool hasMeasuredPosition_;
   Status controllerStatus_;
 };
 

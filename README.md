@@ -1,5 +1,10 @@
 # DOONOS
 
+Documentation source is in [`docs/`](docs/). The VitePress site includes
+getting-started, architecture, platform comparison, deployment research, and
+hardware validation material. A GitHub Pages workflow is in
+[`.github/workflows/docs.yml`](.github/workflows/docs.yml).
+
 DOONOS is an independent C++ platform for VEX V5 programs. It targets VEXos as
 the host firmware and is not intended to replace VEXos.
 

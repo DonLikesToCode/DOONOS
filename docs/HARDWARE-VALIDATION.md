@@ -4,6 +4,11 @@ No DOONOS image has been tested on a Brain. Use this checklist only after the
 image format and deployment path have been established. Keep one known-good
 program slot untouched during experiments.
 
+There is no concrete VEXos SD-card or serial adapter in this repository. There
+is no linked `.bin`, `link.ld`, or `startup.S`, and no Brain test. A serial
+terminal or candidate port finder must not be described as successful SD or
+upload integration.
+
 ## Before a test
 
 1. Record the Brain identifier/revision, VEXos version, compiler version,

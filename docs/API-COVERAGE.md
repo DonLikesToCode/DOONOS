@@ -14,6 +14,10 @@ offset, or behavior needed for a standalone runtime.
 | Brain | Touchscreen, timing, battery information, and SD card | Not implemented. |
 | 3-Wire I/O | Digital/analog input, digital output, limit switch, encoder, solenoid toggle | Frontend implemented with injectable ThreeWireIO; no VEXos binding or Brain test. A digital output is not evidence of a safe or supported solenoid driver. |
 | Pneumatics | VEX documents a CTE Workcell Pneumatic Solenoid API | Not implemented. The generic 3-Wire Solenoid wrapper does not establish CTE or generic pneumatic support. |
+| Telemetry/replay | Capture and replay PID samples | Implemented in `src/telemetry.cpp` with callback I/O, RAM replay capped at 128 records, storage replay, and D1,G polling. No concrete VEXos serial/SD adapter or Brain test exists. |
+| PID tuning | Tune gains against simulation or replay | `Gains`, gain accessors/setters, ServoMotor gain accessors, and D1,G polling are implemented. No concrete tuning transport or Brain validation exists. |
+| Simulation | Injected callback-backed device state and diagnostics | `Simulation` exposes MotorIO, SensorIO, and ThreeWireIO tables plus read-only diagnostic helpers. It is host-model behavior, not VEXos hardware support. |
+| Diagnostics | Build and source diagnostics | VS Code parses compiler output; callback diagnostics are available through the simulation API. No hardware or telemetry diagnostic transport is implemented. |
 
 Before an item can be marked supported:
 

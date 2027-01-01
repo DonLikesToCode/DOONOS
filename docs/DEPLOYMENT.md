@@ -41,6 +41,24 @@ logic itself. A machine-readable progress/status mode and persistent log files
 will let the extension stream progress and show actionable failures while
 keeping the same commands usable in a terminal.
 
+The current extension is a frontend prototype: it creates project files, runs
+`make build`, parses compiler diagnostics, prompts for slots 1–8, and invokes
+the existing Makefile upload gate for a separately selected `.bin`. It also
+offers a serial terminal and a live PID/feedforward tuning panel; candidate
+ports and the D1 protocol are unverified. Upload still depends on the PROS CLI
+and the explicit `DOONOS_ABI_VALIDATED=1` gate. The extension does not implement
+program run or stop commands, and its upload helper does not verify deployment
+success independently.
+
+The implementation workflow must keep paths aligned with the published
+repository root `DOONOS`:
+
+- VitePress `base` must be `/DOONOS/`.
+- the documentation GitHub Actions workflow must use `docs` as its
+  `working-directory`;
+- the Pages artifact must be `docs/.vitepress/dist`;
+- repository-relative documentation links must remain valid under that path.
+
 Potential implementation references include `cargo-v5` (Rust-specific) and
 `pros-cli` (PROS project/runtime-oriented). They demonstrate working
 device/transfer workflows but are not automatically suitable as DOONOS

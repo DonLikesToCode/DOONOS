@@ -314,7 +314,9 @@ ServoMotor::ServoMotor(int8_t signedPort, Gearset gearset, MotorType type,
       requestedTarget_(0.0f),
       minimumDegrees_(0.0f),
       maximumDegrees_(0.0f),
+      measuredPosition_(0.0f),
       softLimitsEnabled_(false),
+      hasMeasuredPosition_(false),
       controllerStatus_(Status::ok) {}
 
 Status ServoMotor::setTargetPosition(float degrees) {
@@ -349,6 +351,25 @@ Status ServoMotor::setControllerTolerance(float position, float velocity) {
   return controller_.setTolerance(position, velocity);
 }
 
+Status ServoMotor::setControllerGains(const control::Gains& gains) {
+  return controller_.setGains(gains);
+}
+
+const control::Gains& ServoMotor::controllerGains() const {
+  return controller_.gains();
+}
+
+Status ServoMotor::measuredPosition(float* degrees) const {
+  if (degrees == 0) {
+    return Status::invalid_argument;
+  }
+  if (!hasMeasuredPosition_) {
+    return Status::not_configured;
+  }
+  *degrees = measuredPosition_;
+  return Status::ok;
+}
+
 bool ServoMotor::atTarget() const {
   return controller_.atSetpoint();
 }
@@ -376,6 +397,8 @@ Status ServoMotor::periodicUpdate(float dt) {
   if (readStatus != Status::ok) {
     return readStatus;
   }
+  measuredPosition_ = positionDegrees;
+  hasMeasuredPosition_ = true;
   float target = 0.0f;
   const Status limitStatus = targetLimiter_.calculate(requestedTarget_, dt, &target);
   if (limitStatus != Status::ok) {

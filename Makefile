@@ -4,10 +4,11 @@ ARM_CXX ?= clang++
 ARM_TARGET_FLAGS ?= -target armv7a-none-eabihf -mcpu=cortex-a9 -mfpu=neon-fp16 -mfloat-abi=hard -ffreestanding -nostdlib -fno-exceptions -fno-rtti
 BUILD_DIR ?= out
 HOST_TESTS := $(BUILD_DIR)/pid_test $(BUILD_DIR)/motor_test $(BUILD_DIR)/three_wire_test $(BUILD_DIR)/sensors_test
-ARM_SOURCES := src/pid.cpp src/runtime.cpp src/motor.cpp src/input.cpp src/three_wire.cpp src/sensors.cpp example_robot.cpp
+UNIT_TEST_SOURCES := src/pid.cpp src/runtime.cpp src/motor.cpp src/input.cpp src/three_wire.cpp src/sensors.cpp src/simulation.cpp src/telemetry.cpp tests/unit/test_runner.cpp
+ARM_SOURCES := src/pid.cpp src/runtime.cpp src/motor.cpp src/input.cpp src/three_wire.cpp src/sensors.cpp src/simulation.cpp src/telemetry.cpp example_robot.cpp
 ARM_OBJECTS := $(addprefix $(BUILD_DIR)/arm/,$(notdir $(ARM_SOURCES:.cpp=.o)))
 
-.PHONY: all build host-test arm-objects upload clean
+.PHONY: all build host-test test arm-objects upload clean
 
 all: host-test
 
@@ -31,6 +32,12 @@ $(BUILD_DIR)/sensors_test: src/pid.cpp src/runtime.cpp src/input.cpp src/sensors
 
 host-test: $(HOST_TESTS)
 	@for test in $(HOST_TESTS); do ./$$test || exit $$?; done
+
+$(BUILD_DIR)/unit_test_runner: $(UNIT_TEST_SOURCES) | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -Iinclude $(UNIT_TEST_SOURCES) -o $@
+
+test: $(BUILD_DIR)/unit_test_runner
+	@./$<
 
 build: arm-objects
 

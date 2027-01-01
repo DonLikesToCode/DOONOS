@@ -23,7 +23,8 @@ class PIDController {
   explicit PIDController(const Gains& gains);
 
   void reset();
-  void setGains(const Gains& gains);
+  Status setGains(const Gains& gains);
+  const Gains& gains() const;
   Status setOutputRange(float minimum, float maximum);
   Status setIntegralZone(float zone);
   Status setIntegralLimit(float limit);

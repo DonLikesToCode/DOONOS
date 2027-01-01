@@ -1,0 +1,66 @@
+{
+  "name": "doonos-vscode",
+  "displayName": "DOONOS",
+  "description": "VS Code commands for DOONOS C++ projects",
+  "version": "0.1.0",
+  "publisher": "doonos",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onCommand:doonos.newProject",
+    "onCommand:doonos.build",
+    "onCommand:doonos.buildUpload",
+    "onCommand:doonos.selectSlot",
+    "onCommand:doonos.brainTerminal",
+    "onCommand:doonos.liveTuning"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "doonos.newProject",
+        "title": "DOONOS: New Project"
+      },
+      {
+        "command": "doonos.build",
+        "title": "DOONOS: Build with Diagnostics"
+      },
+      {
+        "command": "doonos.buildUpload",
+        "title": "DOONOS: Build & Upload"
+      },
+      {
+        "command": "doonos.selectSlot",
+        "title": "DOONOS: Select Program Slot"
+      },
+      {
+        "command": "doonos.brainTerminal",
+        "title": "DOONOS: Brain Terminal"
+      },
+      {
+        "command": "doonos.liveTuning",
+        "title": "DOONOS: Live PID/FF Tuning"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "check": "tsc --noEmit -p .",
+    "test": "npm run compile && node --test src/test/*.test.js",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "serialport": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.7",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^2.26.1",
+    "typescript": "^5.4.5"
+  }
+}
